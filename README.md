@@ -78,7 +78,7 @@ npm run seed:demo      # optional labelled demo data
 
 | Variable | Value |
 |---|---|
-| `DATABASE_URL` | Supabase transaction-pooler URI (port 6543) — same project as Verifi |
+| `DATABASE_URL` | Supabase transaction-pooler URI (port 6543) — same project as Verifi; `POSTGRES_PRISMA_URL`/`POSTGRES_URL`/`SUPABASE_DB_URL` (Vercel Supabase integration) accepted as fallbacks |
 | `AUTH_MODE` | `supabase` |
 | `SUPABASE_URL` | `https://rqdfxfvbinkrftrocrhg.supabase.co` |
 | `VITE_SUPABASE_URL` | same |
