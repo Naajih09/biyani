@@ -1,0 +1,141 @@
+/**
+ * Database layer — same proven pattern as Verifi.
+ * Local dev: SQLite via node:sqlite (real file, zero setup).
+ * Production: Supabase Postgres via `pg` (transaction-pooler DATABASE_URL).
+ * Tables are seller_-prefixed so Biyani can share the existing Supabase
+ * project (ref rqdfxfvbinkrftrocrhg) with Verifi; RLS is enabled with no
+ * policies in supabase/migrations — the API connects as postgres and
+ * enforces ownership in code. Money columns are integer kobo.
+ */
+
+export interface SqlDb {
+  dialect: 'sqlite' | 'postgres'
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>
+  close(): Promise<void>
+}
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS seller_users (
+     id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT,
+     "authProvider" TEXT NOT NULL DEFAULT 'dev', "authSubject" TEXT,
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
+     UNIQUE ("authProvider", "authSubject"))`,
+  `CREATE TABLE IF NOT EXISTS seller_profiles (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL UNIQUE REFERENCES seller_users(id) ON DELETE CASCADE,
+     "businessName" TEXT NOT NULL, "whatsapp" TEXT NOT NULL,
+     "bankName" TEXT, "accountNumber" TEXT, "accountName" TEXT,
+     "paymentLink" TEXT, language TEXT NOT NULL DEFAULT 'en',
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS seller_customers (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, "whatsapp" TEXT NOT NULL,
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
+     UNIQUE ("ownerId", "whatsapp"))`,
+  `CREATE TABLE IF NOT EXISTS seller_invoices (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
+     "customerId" TEXT NOT NULL REFERENCES seller_customers(id) ON DELETE CASCADE,
+     number TEXT NOT NULL, "totalKobo" INTEGER NOT NULL,
+     "dueDate" TEXT, note TEXT,
+     "publicToken" TEXT NOT NULL UNIQUE, "receiptToken" TEXT NOT NULL UNIQUE,
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
+     UNIQUE ("ownerId", number))`,
+  `CREATE INDEX IF NOT EXISTS seller_invoices_owner_idx ON seller_invoices ("ownerId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_invoice_items (
+     id TEXT PRIMARY KEY,
+     "invoiceId" TEXT NOT NULL REFERENCES seller_invoices(id) ON DELETE CASCADE,
+     description TEXT NOT NULL, quantity DOUBLE PRECISION NOT NULL,
+     "unitPriceKobo" INTEGER NOT NULL, "lineTotalKobo" INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS seller_payments (
+     id TEXT PRIMARY KEY,
+     "invoiceId" TEXT NOT NULL REFERENCES seller_invoices(id) ON DELETE CASCADE,
+     "amountKobo" INTEGER NOT NULL, method TEXT NOT NULL DEFAULT 'transfer',
+     note TEXT, "paidAt" TEXT NOT NULL, "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_payments_invoice_idx ON seller_payments ("invoiceId")`,
+  `CREATE TABLE IF NOT EXISTS seller_reminders_log (
+     id TEXT PRIMARY KEY,
+     "invoiceId" TEXT NOT NULL REFERENCES seller_invoices(id) ON DELETE CASCADE,
+     language TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'whatsapp',
+     "sentAt" TEXT NOT NULL)`,
+]
+
+async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {
+  const { DatabaseSync } = await import('node:sqlite')
+  let path = '.data/biyani.db'
+  if (databaseUrl === ':memory:' || databaseUrl === 'file::memory:') path = ':memory:'
+  else if (databaseUrl) path = databaseUrl.replace(/^file:/, '')
+  if (path !== ':memory:') {
+    const { mkdirSync } = await import('node:fs')
+    const { dirname } = await import('node:path')
+    mkdirSync(dirname(path) || '.', { recursive: true })
+  }
+  const db = new DatabaseSync(path)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+  for (const sql of TABLES) db.exec(sql.replace('DOUBLE PRECISION', 'REAL'))
+  return {
+    dialect: 'sqlite',
+    async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+      const stmt = db.prepare(sql)
+      const bound = params.map((p) =>
+        typeof p === 'boolean' ? (p ? 1 : 0) : p === undefined ? null : p,
+      ) as never[]
+      if (/^\s*(select|pragma)/i.test(sql)) return stmt.all(...bound) as T[]
+      stmt.run(...bound)
+      return []
+    },
+    async close() {
+      db.close()
+    },
+  }
+}
+
+async function createPostgresDb(databaseUrl: string): Promise<SqlDb> {
+  const { default: pg } = await import('pg')
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    ssl: /sslmode=disable/.test(databaseUrl)
+      ? false
+      : /@(localhost|127\.0\.0\.1)/.test(databaseUrl)
+        ? false
+        : { rejectUnauthorized: false },
+    max: 5,
+  })
+  for (const sql of TABLES) await pool.query(sql)
+  return {
+    dialect: 'postgres',
+    async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+      let i = 0
+      const pgSql = sql.replaceAll('?', () => `$${++i}`)
+      const res = await pool.query(pgSql, params as never[])
+      return res.rows as T[]
+    },
+    async close() {
+      await pool.end()
+    },
+  }
+}
+
+let cached: Promise<SqlDb> | null = null
+
+export function getDb(): Promise<SqlDb> {
+  if (!cached) {
+    const url = process.env.DATABASE_URL
+    cached = url && /^postgres(ql)?:\/\//.test(url) ? createPostgresDb(url) : createSqliteDb(url)
+    cached.catch(() => {
+      cached = null
+    })
+  }
+  return cached
+}
+
+export async function resetDbForTests(databaseUrl: string): Promise<SqlDb> {
+  if (cached) {
+    const old = await cached.catch(() => null)
+    await old?.close().catch(() => {})
+  }
+  process.env.DATABASE_URL = databaseUrl
+  cached = null
+  return getDb()
+}

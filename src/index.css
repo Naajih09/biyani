@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #10201a;
+  --color-pine: #052e22;
+  --color-mint: #10b981;
+  --color-mint-dark: #047857;
+  --color-cream: #f7f5ef;
+  --color-amber-brand: #f59e0b;
+}
+
+body {
+  background: #f7f5ef;
+  color: #10201a;
+  font-family: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Mobile-first base (360px first): no horizontal scroll, 16px inputs stop
+   iOS zoom, tap targets >= 44px via component classes. */
+html,
+body {
+  overflow-x: hidden;
+}
+body {
+  -webkit-tap-highlight-color: rgba(16, 185, 129, 0.15);
+}
+input,
+select,
+textarea {
+  font-size: 16px;
+}

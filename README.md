@@ -1,2 +1,124 @@
-# biyani
-Biyani — WhatsApp seller toolkit for Nigerian SMEs: invoices, payment links, stamped receipts, debt reminders in English/Pidgin/Hausa. Mobile-first.
+# Biyani — WhatsApp seller toolkit
+
+**Biya ni** (Hausa: "pay me"). Invoices, part payments, stamped receipts,
+polite debt reminders and fake-alert guidance for Nigerian WhatsApp sellers —
+in **English, Pidgin and Hausa**. Mobile-first (360px first), built to
+production standard: hackathons are a launch channel, not the finish line.
+
+**Biyani never holds funds.** Customers pay the seller's own bank account or
+the seller's own Paystack/Flutterwave payment link. No escrow, no wallet, no
+money-transmission regulation in v1.
+
+Name check (2026-12-22): no existing Nigerian product found named "Biyani"
+(Lissafi, Sauki, Tabbatar were already taken by Nigerian products). Trademark
+search still required before paid launch.
+
+## Features
+
+- Seller onboarding: business name, WhatsApp number, bank details and/or own
+  payment link, message language (EN/Pidgin/Hausa toggle in the header).
+- Create an invoice in <30s: customer, items, due date → public invoice page
+  (`/i/:token`, unguessable 256-bit token) + one-tap `wa.me` message.
+- Part payments with balance tracking; overpayment is rejected; status is
+  derived (unpaid / part_paid / paid / overdue), never hand-set.
+- Fully paid → stamped "PAID IN FULL" receipt page (`/r/:token`) + WhatsApp
+  receipt message. Receipt returns 409 until fully paid.
+- Debt reminders: due/overdue list on Home, one-tap polite `wa.me` reminder
+  in the seller's language, every reminder logged (`seller_reminders_log`).
+- Fake-alert checker (lite): paste alert text (+ optional expected balance)
+  → explained risk signals (amount mismatch, pressure language, debit vs
+  credit, pending/reversed). Clearly labelled guidance, not a guarantee —
+  only the seller's bank app confirms money landed.
+- Dashboard: outstanding, paid this month, overdue count, needs-attention list.
+- Empty states are real; demo data only via `npm run seed:demo` (labelled).
+
+Money is integer **kobo** everywhere; no floats near money.
+
+## Architecture
+
+Same proven pattern as Verifi:
+
+- React + TypeScript + Vite + Tailwind (mobile-first, bottom nav, ≥44px
+  targets, 16px inputs).
+- Vercel serverless functions (`api/*.ts`, explicit `.js` ESM extensions —
+  extensionless imports crash Vercel's Node ESM runtime) delegating to one
+  framework-agnostic router (`server/router.ts`); Vite dev middleware serves
+  the same router locally.
+- Supabase Postgres + Auth. Biyani **shares Verifi's Supabase project**
+  (`rqdfxfvbinkrftrocrhg`) using `seller_`-prefixed tables — one free-tier
+  project, one auth user pool, RLS enabled with no policies (API connects as
+  `postgres`, ownership enforced in code on every route). Split into its own
+  project when either product outgrows free tier or needs separate billing.
+- API verifies Supabase JWTs via JWKS (ES256/RS256; legacy HS256 via
+  `SUPABASE_JWT_SECRET`). `AUTH_MODE=dev` is local-only and refused in prod.
+- Local dev: real SQLite file via `node:sqlite`, zero setup.
+- Shared logic (`shared/money.ts`, `shared/templates.ts`, `shared/alert.ts`)
+  runs on both client and server and is unit-tested.
+
+### Data model
+
+`seller_users`, `seller_profiles`, `seller_customers`, `seller_invoices`
+(public + receipt tokens, total snapshot), `seller_invoice_items`,
+`seller_payments`, `seller_reminders_log`. Migration:
+`supabase/migrations/20261222000001_biyani_init.sql` (idempotent; runtime
+also creates tables if missing, mirroring the migration).
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env   # dev defaults work as-is
+npm run dev            # http://localhost:5173, dev auth, SQLite
+npm test               # 19 tests: money, templates, alert checker, API e2e
+npm run build
+npm run seed:demo      # optional labelled demo data
+```
+
+## Environment variables (Vercel, Production)
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | Supabase transaction-pooler URI (port 6543) — same project as Verifi |
+| `AUTH_MODE` | `supabase` |
+| `SUPABASE_URL` | `https://rqdfxfvbinkrftrocrhg.supabase.co` |
+| `VITE_SUPABASE_URL` | same |
+| `VITE_SUPABASE_ANON_KEY` | publishable/anon key (browser-safe) |
+| `APP_ORIGIN` | deployed origin, e.g. `https://biyani.vercel.app` |
+
+## Go-live steps remaining
+
+1. Create GitHub repo (e.g. `Naajih09/biyani`) and push this folder.
+2. Run `supabase/migrations/20261222000001_biyani_init.sql` in the Supabase
+   SQL editor (project `rqdfxfvbinkrftrocrhg`).
+3. Import the repo into Vercel (biznaajih@gmail.com account, Vite preset),
+   set the env vars above (DATABASE_URL needs the DB-password paste step,
+   same as Verifi).
+4. Add the deployed origin to Supabase Auth → URL Configuration (Site URL +
+   redirect allowlist) so magic links/confirmations land correctly.
+5. Verify: `/api/health` → `{"ok":true,"db":"postgres"}`, sign up, onboard,
+   create invoice, open public link logged-out, record part + full payment,
+   open stamped receipt.
+6. Native-speaker review of Hausa/Pidgin strings before paid launch;
+   trademark/domain check for "Biyani".
+
+## Monetization
+
+- **Bundled (primary):** included in the SME care plan (₦25,000/month) with
+  website + WhatsApp setup — retention feature that makes the care plan
+  sticky; setup done for the client during onboarding.
+- **Standalone:** free tier (e.g. 20 invoices/month, Biyani branding on
+  public pages) → Pro ₦5,000–₦10,000/month (unlimited invoices, reminders,
+  alert checker, no branding). Price against Lissafi-class competitors
+  (₦10,000/month Growth observed 2026-12-22) — undercut via bundle, not
+  headline price war.
+
+## Roadmap
+
+1. Paystack subaccounts / payment-link auto-confirmation (webhook marks
+   invoices paid — still never holding funds; settlement to seller).
+2. WhatsApp Business API: template reminders + delivery receipts (needs
+   Meta verification; `wa.me` tap-to-send until then).
+3. Status-image + caption generator (Zura ideas bank #3) as care-plan add-on.
+4. Voice-note invoice creation (Hausa/Pidgin) feeding the same invoice core.
+5. Customer statements, export (CSV/PDF), multi-staff roles.
+6. Split Supabase project + custom domain when revenue justifies it.
