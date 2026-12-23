@@ -19,8 +19,7 @@ interface Overview {
 describe('admin dashboard API (SQLite)', () => {
   beforeAll(async () => {
     process.env.AUTH_MODE = 'dev'
-    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com' // admin allowlist default
-    delete process.env.BIYANI_ADMIN_EMAILS
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com' // seeded super-admin
     const db = await resetDbForTests(':memory:')
 
     // A real seller with a profile, an invoice and books entries.
@@ -120,5 +119,75 @@ describe('admin dashboard API (SQLite)', () => {
       email: 'amina@example.com', authProvider: 'supabase', authSubject: 'sub-amina',
     })
     expect(Date.parse(again.lastSeenAt!)).toBeGreaterThan(Date.parse(old))
+  })
+
+  it('seeded super-admin is the only initial admin; personal email denied', async () => {
+    const res = await handleApiRequest('GET', '/api/admin/admins', null, headers)
+    expect(res.status).toBe(200)
+    const body = res.body as { me: { email: string; role: string }
+      admins: { email: string; role: string }[]; audit: unknown[] }
+    expect(body.me).toEqual({ email: 'biznaajih@gmail.com', role: 'super_admin' })
+    expect(body.admins).toEqual([
+      expect.objectContaining({ email: 'biznaajih@gmail.com', role: 'super_admin' })])
+    process.env.DEV_USER_EMAIL = 'naajihibnsiraj@gmail.com'
+    expect((await handleApiRequest('GET', '/api/admin/overview', null, headers)).status).toBe(403)
+    expect((await handleApiRequest('GET', '/api/admin/feedback', null, headers)).status).toBe(403)
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+  })
+
+  it('super-admin grants/revokes admin by email, with audit log', async () => {
+    const grant = await handleApiRequest('POST', '/api/admin/admins',
+      { email: 'Amina@Example.com' }, headers)
+    expect(grant.status).toBe(201)
+    expect((grant.body as { admin: { email: string; role: string } }).admin)
+      .toMatchObject({ email: 'amina@example.com', role: 'admin' })
+    // Idempotent re-grant: no duplicate, no second audit entry.
+    const again = await handleApiRequest('POST', '/api/admin/admins',
+      { email: 'amina@example.com' }, headers)
+    expect(again.status).toBe(200)
+    expect((again.body as { already: boolean }).already).toBe(true)
+
+    // Granted admin can view the dashboard + feedback…
+    process.env.DEV_USER_EMAIL = 'amina@example.com'
+    expect((await handleApiRequest('GET', '/api/admin/overview', null, headers)).status).toBe(200)
+    expect((await handleApiRequest('GET', '/api/admin/feedback', null, headers)).status).toBe(200)
+    // …but cannot assign or revoke roles, and cannot remove the super-admin.
+    expect((await handleApiRequest('POST', '/api/admin/admins',
+      { email: 'newbie@example.com' }, headers)).status).toBe(403)
+    expect((await handleApiRequest('DELETE',
+      '/api/admin/admins/biznaajih%40gmail.com', null, headers)).status).toBe(403)
+    expect((await handleApiRequest('DELETE',
+      '/api/admin/admins/amina%40example.com', null, headers)).status).toBe(403)
+
+    // Super-admin cannot be revoked even by the super-admin.
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    expect((await handleApiRequest('DELETE',
+      '/api/admin/admins/biznaajih%40gmail.com', null, headers)).status).toBe(403)
+    // Revoking a non-admin is a 404; revoking the admin works and locks her out.
+    expect((await handleApiRequest('DELETE',
+      '/api/admin/admins/newbie%40example.com', null, headers)).status).toBe(404)
+    expect((await handleApiRequest('DELETE',
+      '/api/admin/admins/amina%40example.com', null, headers)).status).toBe(200)
+    process.env.DEV_USER_EMAIL = 'amina@example.com'
+    expect((await handleApiRequest('GET', '/api/admin/overview', null, headers)).status).toBe(403)
+
+    // Audit log records exactly one grant + one revoke, actor + target.
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    const res = await handleApiRequest('GET', '/api/admin/admins', null, headers)
+    const body = res.body as { admins: { email: string }[]
+      audit: { actorEmail: string; targetEmail: string; action: string }[] }
+    expect(body.admins.map((a) => a.email)).toEqual(['biznaajih@gmail.com'])
+    expect(body.audit).toHaveLength(2)
+    expect(body.audit.map((a) => [a.action, a.actorEmail, a.targetEmail]))
+      .toEqual(expect.arrayContaining([
+        ['revoke', 'biznaajih@gmail.com', 'amina@example.com'],
+        ['grant', 'biznaajih@gmail.com', 'amina@example.com'],
+      ]))
+  })
+
+  it('grant validates the email', async () => {
+    const res = await handleApiRequest('POST', '/api/admin/admins',
+      { email: 'not-an-email' }, headers)
+    expect(res.status).toBe(400)
   })
 })

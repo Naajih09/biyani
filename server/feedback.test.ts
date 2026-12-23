@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { resetDbForTests } from './db.js'
-import { handleApiRequest, isAdminEmail } from './router.js'
+import { handleApiRequest } from './router.js'
 
 const headers = { host: 'biyani.test', 'x-forwarded-proto': 'https', 'x-forwarded-for': '203.0.113.7' }
 const post = (body: unknown, h = headers) => handleApiRequest('POST', '/api/feedback', body, h)
@@ -8,8 +8,7 @@ const post = (body: unknown, h = headers) => handleApiRequest('POST', '/api/feed
 describe('feedback API (SQLite)', () => {
   beforeAll(async () => {
     process.env.AUTH_MODE = 'dev'
-    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com' // admin allowlist default
-    delete process.env.BIYANI_ADMIN_EMAILS
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com' // seeded super-admin
     await resetDbForTests(':memory:')
   })
 
@@ -72,12 +71,14 @@ describe('feedback API (SQLite)', () => {
     process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
   })
 
-  it('isAdminEmail honours env override', () => {
-    expect(isAdminEmail('BizNaajih@Gmail.com')).toBe(true)
-    expect(isAdminEmail('seller@example.com')).toBe(false)
-    process.env.BIYANI_ADMIN_EMAILS = 'ops@example.com'
-    expect(isAdminEmail('ops@example.com')).toBe(true)
-    expect(isAdminEmail('biznaajih@gmail.com')).toBe(false)
+  it('only the seeded super-admin has admin by default (no env allowlist)', async () => {
+    process.env.BIYANI_ADMIN_EMAILS = 'ops@example.com' // must be ignored now
+    process.env.DEV_USER_EMAIL = 'ops@example.com'
+    expect((await handleApiRequest('GET', '/api/admin/feedback', null, headers)).status).toBe(403)
+    process.env.DEV_USER_EMAIL = 'naajihibnsiraj@gmail.com'
+    expect((await handleApiRequest('GET', '/api/admin/feedback', null, headers)).status).toBe(403)
     delete process.env.BIYANI_ADMIN_EMAILS
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    expect((await handleApiRequest('GET', '/api/admin/feedback', null, headers)).status).toBe(200)
   })
 })

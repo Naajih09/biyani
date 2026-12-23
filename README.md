@@ -22,11 +22,15 @@ search still required before paid launch.
   category, message) is stored in `seller_feedback` with spam guards
   (honeypot, fill-time, link cap, per-IP hourly cap, duplicate detection;
   signed-in submissions are attributed). Admin inbox at `/admin/feedback`
-  (`GET /api/admin/feedback`), gated to `BIYANI_ADMIN_EMAILS`
-  (default: biznaajih@gmail.com, naajihibnsiraj@gmail.com). The seller app
+  (`GET /api/admin/feedback`), gated to DB admin roles (below). The seller app
   lives at `/app`; public invoice/receipt/proof links are unchanged.
 - **Admin dashboard** (added 2026-12-23): `/admin` (`GET /api/admin/overview`),
-  same admin allowlist. Totals (users, sign-ups 7/30d, active 7d, invoices,
+  gated to DB admin roles in `seller_admins`: exactly one seeded
+  super-admin (biznaajih@gmail.com — the old env allowlist and the
+  naajihibnsiraj@gmail.com default are gone), who alone can assign/revoke
+  `admin` by email from the dashboard (`POST`/`DELETE /api/admin/admins`);
+  the super-admin can never be removed, and every grant/revoke is written
+  to `seller_admin_audit` and shown in the dashboard. Totals (users, sign-ups 7/30d, active 7d, invoices,
   sales, books entries, feedback + average rating), a searchable user list
   (email, business, signed up, last seen, last activity, per-user usage
   counts/values) and a recent-activity feed. `seller_users.lastSeenAt` is

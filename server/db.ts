@@ -134,6 +134,23 @@ const TABLES = [
      "ipHash" TEXT, "messageHash" TEXT, "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_feedback_created_idx ON seller_feedback ("createdAt")`,
   `CREATE INDEX IF NOT EXISTS seller_feedback_ip_idx ON seller_feedback ("ipHash", "createdAt")`,
+  // Admin roles live in the DB, not an env allowlist: exactly one seeded
+  // super-admin, who alone can grant/revoke 'admin' from the dashboard.
+  `CREATE TABLE IF NOT EXISTS seller_admins (
+     email TEXT PRIMARY KEY,
+     role TEXT NOT NULL DEFAULT 'admin',
+     "grantedBy" TEXT, "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS seller_admin_audit (
+     id TEXT PRIMARY KEY,
+     "actorEmail" TEXT NOT NULL, "targetEmail" TEXT NOT NULL,
+     action TEXT NOT NULL, "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_admin_audit_created_idx ON seller_admin_audit ("createdAt")`,
+  // Seed the one super-admin on every startup (idempotent; also repairs a
+  // deleted/demoted seed row so the owner can never be locked out).
+  `INSERT INTO seller_admins (email, role, "grantedBy", "createdAt", "updatedAt")
+   VALUES ('biznaajih@gmail.com', 'super_admin', 'seed',
+           '2026-12-23T00:00:00.000Z', '2026-12-23T00:00:00.000Z')
+   ON CONFLICT (email) DO UPDATE SET role = 'super_admin'`,
 ]
 
 /** Additive migrations for existing DBs + repair backfill.

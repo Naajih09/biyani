@@ -925,3 +925,81 @@ export async function adminOverview(db: SqlDb) {
     })),
   }
 }
+
+// ---- Admin roles (DB-backed; one seeded super-admin) ----
+// seller_admins is seeded in db.ts with biznaajih@gmail.com as the only
+// super_admin. Only the super-admin may grant/revoke 'admin'; the
+// super-admin row itself can never be revoked through the API. Every
+// grant/revoke is written to seller_admin_audit.
+
+export const SUPER_ADMIN_EMAIL = 'biznaajih@gmail.com'
+export type AdminRole = 'super_admin' | 'admin'
+
+export interface AdminRow {
+  email: string; role: AdminRole; grantedBy: string | null
+  createdAt: string; updatedAt: string
+}
+export interface AdminAuditRow {
+  id: string; actorEmail: string; targetEmail: string
+  action: 'grant' | 'revoke'; createdAt: string
+}
+
+export const normaliseEmail = (email: string) => email.trim().toLowerCase()
+
+export async function getAdminRole(db: SqlDb, email: string): Promise<AdminRole | null> {
+  const rows = await db.query<{ role: AdminRole }>(
+    'SELECT role FROM seller_admins WHERE email = ?', [normaliseEmail(email)])
+  return rows[0]?.role ?? null
+}
+
+export async function listAdmins(db: SqlDb): Promise<AdminRow[]> {
+  return db.query<AdminRow>(
+    `SELECT email, role, "grantedBy", "createdAt", "updatedAt" FROM seller_admins
+     ORDER BY CASE role WHEN 'super_admin' THEN 0 ELSE 1 END, email ASC`)
+}
+
+export async function listAdminAudit(db: SqlDb, limit = 50): Promise<AdminAuditRow[]> {
+  return db.query<AdminAuditRow>(
+    `SELECT id, "actorEmail", "targetEmail", action, "createdAt"
+     FROM seller_admin_audit ORDER BY "createdAt" DESC LIMIT ?`, [limit])
+}
+
+async function logAdminAudit(db: SqlDb, actorEmail: string, targetEmail: string,
+  action: 'grant' | 'revoke') {
+  await db.query(
+    `INSERT INTO seller_admin_audit (id, "actorEmail", "targetEmail", action, "createdAt")
+     VALUES (?,?,?,?,?)`,
+    [randomUUID(), normaliseEmail(actorEmail), normaliseEmail(targetEmail), action, now()])
+}
+
+/** Grant 'admin'. Returns the row, or 'already' if the email already holds
+ *  a role (no duplicate audit entry). Caller enforces super-admin-only. */
+export async function grantAdmin(db: SqlDb, actorEmail: string, targetEmail: string)
+  : Promise<{ admin: AdminRow; already: boolean }> {
+  const email = normaliseEmail(targetEmail)
+  const existing = await db.query<AdminRow>(
+    `SELECT email, role, "grantedBy", "createdAt", "updatedAt"
+     FROM seller_admins WHERE email = ?`, [email])
+  if (existing[0]) return { admin: existing[0], already: true }
+  const row: AdminRow = {
+    email, role: 'admin', grantedBy: normaliseEmail(actorEmail),
+    createdAt: now(), updatedAt: now(),
+  }
+  await db.query(
+    `INSERT INTO seller_admins (email, role, "grantedBy", "createdAt", "updatedAt")
+     VALUES (?,?,?,?,?)`,
+    [row.email, row.role, row.grantedBy, row.createdAt, row.updatedAt])
+  await logAdminAudit(db, actorEmail, email, 'grant')
+  return { admin: row, already: false }
+}
+
+/** Revoke 'admin'. Refuses the super-admin; false when no such admin. */
+export async function revokeAdmin(db: SqlDb, actorEmail: string, targetEmail: string)
+  : Promise<boolean> {
+  const email = normaliseEmail(targetEmail)
+  const role = await getAdminRole(db, email)
+  if (!role || role === 'super_admin') return false
+  await db.query('DELETE FROM seller_admins WHERE email = ?', [email])
+  await logAdminAudit(db, actorEmail, email, 'revoke')
+  return true
+}

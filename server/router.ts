@@ -94,13 +94,9 @@ const feedbackSchema = z.object({
   startedAt: z.number().optional(),
 })
 
-/** Admin allowlist for the feedback inbox. Override with BIYANI_ADMIN_EMAILS. */
-export function isAdminEmail(email: string): boolean {
-  const list = (process.env.BIYANI_ADMIN_EMAILS ??
-    'biznaajih@gmail.com,naajihibnsiraj@gmail.com')
-    .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
-  return list.includes(email.trim().toLowerCase())
-}
+const adminGrantSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+})
 
 const paymentSchema = z.object({
   amountNaira: z.number().positive().max(1_000_000_000),
@@ -286,14 +282,50 @@ async function route(
   const db = await getDb()
   const user = await getCurrentUser(db, headers)
 
-  // Admin dashboard (allowlisted emails only; no profile required).
-  if (method === 'GET' && path === '/api/admin/overview') {
-    if (!isAdminEmail(user.email)) throw new HttpError(403, 'Admin access required')
-    return { status: 200, body: await repo.adminOverview(db) }
+  // Admin area: roles live in seller_admins (one seeded super-admin,
+  // biznaajih@gmail.com; no env allowlist, no profile required).
+  if (path.startsWith('/api/admin/')) {
+    const role = await repo.getAdminRole(db, user.email)
+    if (!role) throw new HttpError(403, 'Admin access required')
+    const me = { email: repo.normaliseEmail(user.email), role }
+
+    if (method === 'GET' && path === '/api/admin/overview') {
+      const [overview, admins, audit] = await Promise.all([
+        repo.adminOverview(db), repo.listAdmins(db), repo.listAdminAudit(db),
+      ])
+      return { status: 200, body: { ...overview, me, admins, audit } }
+    }
+    if (method === 'GET' && path === '/api/admin/admins') {
+      const [admins, audit] = await Promise.all([
+        repo.listAdmins(db), repo.listAdminAudit(db),
+      ])
+      return { status: 200, body: { me, admins, audit } }
+    }
+    // Only the super-admin assigns/revokes admin; every change is audited.
+    if (method === 'POST' && path === '/api/admin/admins') {
+      if (role !== 'super_admin')
+        throw new HttpError(403, 'Only the super-admin can assign admin roles')
+      const input = adminGrantSchema.parse(body)
+      const { admin, already } = await repo.grantAdmin(db, user.email, input.email)
+      return { status: already ? 200 : 201, body: { admin, already } }
+    }
+    const revokeAdminMatch = path.match(/^\/api\/admin\/admins\/(.+)$/)
+    if (method === 'DELETE' && revokeAdminMatch) {
+      if (role !== 'super_admin')
+        throw new HttpError(403, 'Only the super-admin can revoke admin roles')
+      const target = repo.normaliseEmail(decodeURIComponent(revokeAdminMatch[1]))
+      if (target === repo.SUPER_ADMIN_EMAIL)
+        throw new HttpError(403, 'The super-admin cannot be removed')
+      if (!(await repo.revokeAdmin(db, user.email, target)))
+        throw new HttpError(404, 'That email is not an admin')
+      return { status: 200, body: { ok: true, revoked: target } }
+    }
+    if (method !== 'GET' || path !== '/api/admin/feedback')
+      throw new HttpError(404, 'Not found')
+    // GET /api/admin/feedback falls through to the inbox below.
   }
-  // Admin feedback inbox (allowlisted emails only; no profile required).
+  // Admin feedback inbox (admin role required; checked above).
   if (method === 'GET' && path === '/api/admin/feedback') {
-    if (!isAdminEmail(user.email)) throw new HttpError(403, 'Admin access required')
     const feedback = await repo.listFeedback(db, 100)
     const rated = feedback.filter((f) => f.rating != null)
     return {

@@ -172,6 +172,17 @@ export interface AdminOverview {
   }
   users: AdminUser[]
   activity: AdminActivity[]
+  me: { email: string; role: 'super_admin' | 'admin' }
+  admins: AdminRoleRow[]
+  audit: AdminAuditRow[]
+}
+export interface AdminRoleRow {
+  email: string; role: 'super_admin' | 'admin'; grantedBy: string | null
+  createdAt: string; updatedAt: string
+}
+export interface AdminAuditRow {
+  id: string; actorEmail: string; targetEmail: string
+  action: 'grant' | 'revoke'; createdAt: string
 }
 
 let accessToken: string | null = null
@@ -267,6 +278,12 @@ export const api = {
     message: string; website: string; startedAt: number
   }) => request<{ ok: boolean }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) }),
   adminOverview: () => request<AdminOverview>('/api/admin/overview'),
+  grantAdmin: (email: string) =>
+    request<{ admin: AdminRoleRow; already: boolean }>('/api/admin/admins', {
+      method: 'POST', body: JSON.stringify({ email }) }),
+  revokeAdmin: (email: string) =>
+    request<{ ok: boolean; revoked: string }>(
+      `/api/admin/admins/${encodeURIComponent(email)}`, { method: 'DELETE' }),
   adminFeedback: () =>
     request<{ feedback: FeedbackItem[]; summary: { total: number; averageRating: number | null } }>(
       '/api/admin/feedback'),
