@@ -17,6 +17,27 @@ search still required before paid launch.
 
 ## Features
 
+- **P0 trust pass (2026-12-23 night)**: legal pages `/terms`, `/privacy`
+  (NDPA notice), `/refunds` (linked from landing footer + sign-in); data
+  rights in Business → Your data — full export (`GET /api/account/export`,
+  JSON + client CSVs, share tokens/photo images excluded) and permanent
+  account deletion (`DELETE /api/account`, exact-email confirm, admin
+  accounts blocked); invoice corrections — edit discount after creation
+  (`PATCH /api/invoices/:id/discount`, never below amount already paid)
+  and cancel/void unpaid invoices (`POST /api/invoices/:id/void` with
+  reason; public page shows CANCELLED, books sale reversed, stock
+  restored; invoices with payments cannot be voided); security headers
+  (CSP/HSTS/frame-deny/nosniff/referrer/permissions in `vercel.json`,
+  no-store on API), per-instance rate limits (public 120/min/IP,
+  feedback 10/min, AI 20/min, API 600/min — shared store is the scale
+  upgrade), seller audit log (`seller_audit_log`), and monitoring basics
+  (`/api/health` returns 503 when DB is down, with version + db latency —
+  point an uptime checker at it). Migration
+  `20261223000010_biyani_p0_void_audit.sql` (also auto-applied on startup).
+  Still open: auth confirmation test (parent), backups/restore proof,
+  error tracking (e.g. Sentry), separate Supabase project, trademark +
+  native-language review.
+
 - **Landing page + feedback** (added 2026-12-23): `/` is a premium animated
   landing page (hero with live product mock, features, how it works, pricing
   Free / Pro ₦5,000 launching soon, FAQ) with a public feedback section

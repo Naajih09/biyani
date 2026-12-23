@@ -12,6 +12,7 @@ import { draftInvoiceFromNote } from './ai.js'
 import { answerQuestion, ASK_SUGGESTIONS } from '../shared/ask-books.js'
 import { classifyWithLlmFallback, extractReceipt } from './phase2-ai.js'
 import { dailySummaryMessage, proofShareMessage, suggestPrice, waShareLink } from '../shared/proof.js'
+import { clientIp, rateLimit } from './rate-limit.js'
 
 /**
  * Framework-agnostic API router. Vercel functions (api/*.ts) and the Vite dev
@@ -165,6 +166,7 @@ function publicView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null) {
     paidKobo: inv.math.paidKobo,
     balanceKobo: inv.math.balanceKobo,
     status: inv.math.status,
+    voided: !!inv.voidedAt,
     dueDate: inv.dueDate,
     note: inv.note,
     createdAt: inv.createdAt,
@@ -209,17 +211,36 @@ async function route(
   headers: Record<string, string | string[] | undefined>,
 ): Promise<ApiResult> {
   const origin = appOrigin(headers)
+  const ip = clientIp(headers)
 
+  // Monitoring basics: proper 503 when the DB is down so uptime checks
+  // actually alert; version = deployed commit (Vercel) for incident triage.
   if (method === 'GET' && path === '/api/health') {
+    const started = Date.now()
+    const version = (process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev').slice(0, 7)
     try {
       const db = await getDb()
       await db.query('SELECT 1')
-      return { status: 200, body: { ok: true, db: db.dialect, app: 'biyani' } }
+      return { status: 200, body: { ok: true, db: db.dialect, app: 'biyani',
+        version, dbLatencyMs: Date.now() - started, time: new Date().toISOString() } }
     } catch (e) {
       const dbError = String((e as Error)?.message ?? e).replace(/postgres(ql)?:\/\/\S+/g, '[url]').slice(0, 200)
-      return { status: 200, body: { ok: true, db: 'unavailable', dbError, app: 'biyani' } }
+      console.error('health: db unavailable', dbError)
+      return { status: 503, body: { ok: false, db: 'unavailable', dbError, app: 'biyani',
+        version, time: new Date().toISOString() } }
     }
   }
+
+  // Rate limits (per instance; see rate-limit.ts). Public token pages and
+  // feedback are the abuse surface; AI endpoints cost money per call.
+  const limitFor = (): [string, number] =>
+    path.startsWith('/api/public/') ? [`public:${ip}`, 120]
+    : path === '/api/feedback' ? [`feedback:${ip}`, 10]
+    : path === '/api/ai/invoice-draft' || path === '/api/receipts/extract' ? [`ai:${ip}`, 20]
+    : [`api:${ip}`, 600]
+  const [limitKey, limitMax] = limitFor()
+  if (!rateLimit(limitKey, limitMax))
+    throw new HttpError(429, 'Too many requests — please wait a minute and try again')
 
   // Public token routes (no auth).
   const publicInvoice = path.match(/^\/api\/public\/invoices\/([^/]+)$/)
@@ -234,6 +255,7 @@ async function route(
     const db = await getDb()
     const inv = await repo.getInvoiceByToken(db, decodeURIComponent(publicReceipt[1]), 'receiptToken')
     if (!inv) throw new HttpError(404, 'Receipt not found')
+    if (inv.voidedAt) throw new HttpError(409, 'This invoice was cancelled by the seller')
     if (inv.math.balanceKobo > 0) throw new HttpError(409, 'Receipt is issued when fully paid')
     return {
       status: 200,
@@ -357,6 +379,20 @@ async function route(
   if (method === 'GET' && path === '/api/me')
     return { status: 200, body: { user: { email: user.email, name: user.name }, profile } }
 
+  // Data rights (NDPA): export + delete work with or without a profile.
+  if (method === 'GET' && path === '/api/account/export') {
+    return { status: 200, body: await repo.exportAccountData(db, user.id, user.email) }
+  }
+  if (method === 'DELETE' && path === '/api/account') {
+    const input = z.object({ confirmEmail: z.string().trim().toLowerCase().email() }).parse(body)
+    if (input.confirmEmail !== repo.normaliseEmail(user.email))
+      throw new HttpError(400, 'Type your account email exactly to confirm deletion')
+    if (await repo.getAdminRole(db, user.email))
+      throw new HttpError(403, 'Admin accounts cannot be deleted here — revoke the admin role first')
+    await repo.deleteAccount(db, user.id)
+    return { status: 200, body: { ok: true, deleted: true } }
+  }
+
   if (method === 'PUT' && path === '/api/profile') {
     const input = profileSchema.parse(body)
     const whatsapp = normalisePhone(input.whatsapp)
@@ -446,10 +482,40 @@ async function route(
     return { status: 200, body: { invoice: sellerView(inv, profile, origin) } }
   }
 
+  const voidMatch = path.match(/^\/api\/invoices\/([^/]+)\/void$/)
+  if (method === 'POST' && voidMatch) {
+    const input = z.object({ reason: z.string().trim().min(3).max(300) }).parse(body)
+    const result = await repo.voidInvoice(db, user.id, voidMatch[1], input.reason)
+    if (result.error === 'not_found') throw new HttpError(404, 'Invoice not found')
+    if (result.error === 'already_void') throw new HttpError(409, 'This invoice is already cancelled')
+    if (result.error === 'has_payments')
+      throw new HttpError(409, 'This invoice has payments recorded, so it cannot be cancelled. Refund the customer directly first.')
+    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin) } }
+  }
+
+  const discountMatch = path.match(/^\/api\/invoices\/([^/]+)\/discount$/)
+  if (method === 'PATCH' && discountMatch) {
+    const input = z.object({
+      discountNaira: z.number().nonnegative().max(1_000_000_000).optional().nullable(),
+      discountPercent: z.number().nonnegative().max(100).optional().nullable(),
+    }).parse(body)
+    const inv = await repo.getInvoiceForOwner(db, user.id, discountMatch[1])
+    if (!inv) throw new HttpError(404, 'Invoice not found')
+    if (inv.voidedAt) throw new HttpError(409, 'This invoice is cancelled')
+    const { discountKobo, error: discountError } = discountKoboFor(inv.math.subtotalKobo, input)
+    if (discountError) throw new HttpError(400, discountError)
+    const result = await repo.updateInvoiceDiscount(db, user.id, inv.id, discountKobo)
+    if (result.error === 'below_paid')
+      throw new HttpError(400, 'That discount would take the total below what the customer already paid')
+    if (result.error) throw new HttpError(400, 'Could not update the discount')
+    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin) } }
+  }
+
   const paymentMatch = path.match(/^\/api\/invoices\/([^/]+)\/payments$/)
   if (method === 'POST' && paymentMatch) {
     const inv = await repo.getInvoiceForOwner(db, user.id, paymentMatch[1])
     if (!inv) throw new HttpError(404, 'Invoice not found')
+    if (inv.voidedAt) throw new HttpError(409, 'This invoice is cancelled')
     const input = paymentSchema.parse(body)
     const amountKobo = nairaToKobo(input.amountNaira)
     const problem = validatePayment(inv.math.balanceKobo, amountKobo)
@@ -466,6 +532,7 @@ async function route(
   if (method === 'POST' && remindMatch) {
     const inv = await repo.getInvoiceForOwner(db, user.id, remindMatch[1])
     if (!inv) throw new HttpError(404, 'Invoice not found')
+    if (inv.voidedAt) throw new HttpError(409, 'This invoice is cancelled')
     if (inv.math.balanceKobo <= 0) throw new HttpError(400, 'Already fully paid — send the receipt instead')
     const lang = langSchema.parse((body as { language?: string })?.language ?? profile!.language)
     await repo.logReminder(db, inv.id, lang)

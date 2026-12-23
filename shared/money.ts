@@ -57,7 +57,7 @@ export function discountKoboFor(
   return { discountKobo, error: null }
 }
 
-export type InvoiceStatus = 'unpaid' | 'part_paid' | 'paid' | 'overdue'
+export type InvoiceStatus = 'unpaid' | 'part_paid' | 'paid' | 'overdue' | 'void'
 
 export interface InvoiceMath {
   subtotalKobo: number
@@ -75,12 +75,15 @@ export function invoiceMath(
   dueDate: string | null,
   today: string,
   discountKobo = 0,
+  voided = false,
 ): InvoiceMath {
   const paidKobo = paymentsKobo.reduce((a, b) => a + b, 0)
-  const balanceKobo = Math.max(0, totalKobo - paidKobo)
-  const isOverdue = balanceKobo > 0 && !!dueDate && dueDate < today
-  const status: InvoiceStatus =
-    balanceKobo === 0 ? 'paid' : isOverdue ? 'overdue' : paidKobo > 0 ? 'part_paid' : 'unpaid'
+  // A voided (cancelled) invoice owes nothing and is never overdue/paid.
+  const balanceKobo = voided ? 0 : Math.max(0, totalKobo - paidKobo)
+  const isOverdue = !voided && balanceKobo > 0 && !!dueDate && dueDate < today
+  const status: InvoiceStatus = voided
+    ? 'void'
+    : balanceKobo === 0 ? 'paid' : isOverdue ? 'overdue' : paidKobo > 0 ? 'part_paid' : 'unpaid'
   return { subtotalKobo: totalKobo + discountKobo, discountKobo, totalKobo, paidKobo, balanceKobo, status, isOverdue }
 }
 

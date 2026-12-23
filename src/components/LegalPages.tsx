@@ -1,0 +1,102 @@
+/**
+ * Legal / trust pages: /terms, /privacy, /refunds.
+ * Plain-language, honest about what Biyani is today: a record-keeping
+ * toolkit that never holds seller or customer money. Support contact is
+ * support@biyani.com.ng. Last updated date is shown on every page.
+ */
+const UPDATED = '23 December 2026'
+const SUPPORT = 'support@biyani.com.ng'
+
+type Section = { heading: string; body: string[] }
+const PAGES: Record<string, { title: string; intro: string; sections: Section[] }> = {
+  terms: {
+    title: 'Terms of Service',
+    intro: 'Biyani is a toolkit for WhatsApp sellers: invoices, part-payment tracking, receipts, books, stock and proof packs. By creating an account you agree to these terms.',
+    sections: [
+      { heading: 'Biyani never holds your money', body: [
+        'Payments from your customers go straight to your own bank account or your own Paystack/Flutterwave payment link. Biyani does not receive, hold, escrow or transfer customer funds, and is not a bank or payment provider.',
+        'You are responsible for confirming money has actually arrived in your bank or payment dashboard before recording a payment or releasing goods. Biyani records what you enter; it does not verify bank alerts.',
+      ] },
+      { heading: 'Your account and records', body: [
+        'Keep your sign-in details private. You are responsible for the accuracy of the business, customer, price and payment records you enter, and for having your customers\u2019 permission to store their names and WhatsApp numbers.',
+        'Invoice and receipt links are unguessable, but anyone you share a link with can view that invoice. Share links only with the customer concerned.',
+      ] },
+      { heading: 'Acceptable use', body: [
+        'Do not use Biyani for fraud, fake invoices, impersonation, spam, or anything unlawful in Nigeria. We may suspend accounts that abuse the service or other sellers.',
+      ] },
+      { heading: 'Free plan and Pro', body: [
+        'The core toolkit is free. A paid Pro plan (₦5,000/month) is planned; until billing launches, no card is charged and Pro features are waitlist-only. If pricing changes, we will tell you before you are charged anything.',
+      ] },
+      { heading: 'Availability and liability', body: [
+        'Biyani is provided as-is. We work to keep it available and your records safe, but we cannot guarantee uninterrupted service. To the extent allowed by law, Biyani is not liable for losses from records you entered incorrectly, payments you confirmed wrongly, or disputes between you and your customers.',
+        'Export your data regularly from Business → Your data. That export is your backup.',
+      ] },
+      { heading: 'Changes and contact', body: [
+        `We may update these terms; material changes will be announced in the app or by email. Questions: ${SUPPORT}.`,
+      ] },
+    ],
+  },
+  privacy: {
+    title: 'Privacy Notice',
+    intro: 'This notice explains what Biyani stores and your rights under the Nigeria Data Protection Act 2023 (NDPA).',
+    sections: [
+      { heading: 'What we store', body: [
+        'Account: your email and sign-in identity (via Supabase Auth). Business profile: business name, WhatsApp number, and the bank details or payment link you choose to show customers.',
+        'Business records you create: customers (name, WhatsApp number), invoices, payments, sales, expenses, products/stock, day closes, receipt photos, proof packs and feedback messages.',
+        'Technical: sign-in/activity timestamps and a hashed IP address on feedback submissions for spam protection. We do not sell your data or your customers\u2019 data.',
+      ] },
+      { heading: 'Why and who sees it', body: [
+        'Your records are used only to run your toolkit: invoices, reminders you send, books, proof packs you choose to share. Public invoice/receipt/proof links show only that document, to whoever holds the link.',
+        'Service providers that process data for us: Supabase (database/auth), Vercel (hosting), Resend (transactional email), Zoho (support inbox). Admin access is limited to named operators for support and abuse handling.',
+      ] },
+      { heading: 'Your rights', body: [
+        'Export: download all your business data any time from Business → Your data (JSON and CSV).',
+        'Delete: delete your account and business data from Business → Your data. Deletion is permanent; export first if you need a copy. Feedback you sent is deleted with your account.',
+        `Access, correction or questions: email ${SUPPORT} and we will respond within a reasonable time. You may also complain to the Nigeria Data Protection Commission.`,
+      ] },
+      { heading: 'Retention and security', body: [
+        'Records are kept while your account exists. Passwords are handled by Supabase Auth and never stored by Biyani. Access is ownership-checked on every request; admin roles are restricted and audited.',
+      ] },
+    ],
+  },
+  refunds: {
+    title: 'Refunds & Cancellation',
+    intro: 'How refunds work when Biyani never touches the money.',
+    sections: [
+      { heading: 'Customer payments', body: [
+        'Your customers pay you directly, so refunds to customers are made by you, from your own bank or payment provider. Biyani cannot refund money it never held.',
+        'If an invoice was created by mistake and no payment was recorded, cancel it in the app (invoice → Cancel invoice). Cancelled invoices show as cancelled to the customer and leave your books.',
+      ] },
+      { heading: 'Biyani subscriptions', body: [
+        'Biyani is currently free and does not charge cards. When the Pro plan launches, its cancellation and refund terms will be published here before the first charge, and you will be able to cancel future renewals from your account.',
+      ] },
+      { heading: 'Help', body: [`Stuck on a payment dispute or a record you cannot fix? Email ${SUPPORT}.`] },
+    ],
+  },
+}
+
+export default function LegalPage({ page }: { page: 'terms' | 'privacy' | 'refunds' }) {
+  const doc = PAGES[page]
+  return (
+    <main className="mx-auto w-full max-w-2xl px-4 pb-20 pt-8">
+      <a href="/" className="font-semibold text-emerald-700 underline">← Biyani home</a>
+      <h1 className="mt-4 text-3xl font-extrabold">{doc.title}</h1>
+      <p className="mt-1 text-sm text-slate-500">Last updated {UPDATED} · Biyani (biyani.com.ng)</p>
+      <p className="mt-4 leading-relaxed text-slate-700">{doc.intro}</p>
+      {doc.sections.map((section) => (
+        <section key={section.heading} className="mt-6">
+          <h2 className="text-lg font-bold">{section.heading}</h2>
+          {section.body.map((paragraph) => (
+            <p key={paragraph.slice(0, 40)} className="mt-2 leading-relaxed text-slate-700">{paragraph}</p>
+          ))}
+        </section>
+      ))}
+      <nav aria-label="Legal" className="mt-10 flex flex-wrap gap-4 border-t border-slate-200 pt-4 text-sm font-semibold">
+        <a className="text-emerald-700 underline" href="/terms">Terms</a>
+        <a className="text-emerald-700 underline" href="/privacy">Privacy</a>
+        <a className="text-emerald-700 underline" href="/refunds">Refunds</a>
+        <a className="text-emerald-700 underline" href={`mailto:${SUPPORT}`}>{SUPPORT}</a>
+      </nav>
+    </main>
+  )
+}

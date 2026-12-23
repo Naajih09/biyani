@@ -6,6 +6,7 @@ import LandingPage from './components/LandingPage.js'
 import AdminFeedback from './components/AdminFeedback.js'
 import AdminDashboard from './components/AdminDashboard.js'
 import SupportFab from './components/SupportFab.js'
+import LegalPage from './components/LegalPages.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
 import { LANG_LABELS, type Lang } from '../shared/templates.js'
@@ -59,6 +60,7 @@ const STATUS_STYLE: Record<string, string> = {
   part_paid: 'bg-sky-100 text-sky-800',
   paid: 'bg-emerald-100 text-emerald-800',
   overdue: 'bg-rose-100 text-rose-800',
+  void: 'bg-slate-200 text-slate-600',
 }
 
 export default function App() {
@@ -66,6 +68,8 @@ export default function App() {
   const publicInvoice = path.match(/^\/i\/([^/]+)$/)
   const publicReceipt = path.match(/^\/r\/([^/]+)$/)
   const publicProof = path.match(/^\/p\/([^/]+)$/)
+  if (path === '/terms' || path === '/privacy' || path === '/refunds')
+    return <><LegalPage page={path.slice(1) as 'terms' | 'privacy' | 'refunds'} /><SupportFab /></>
   if (path === '/admin') return <AdminDashboard />
   if (path === '/admin/feedback') return <AdminFeedback />
   // Floating support/feedback circle on landing, seller app and public
@@ -106,6 +110,11 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
         </p>
         <h1 className="mt-1 text-2xl font-extrabold">{data.businessName}</h1>
         <p className="text-sm text-emerald-100">For {data.customerName}</p>
+        {data.voided && (
+          <p className="mt-3 inline-block -rotate-3 rounded-lg border-4 border-slate-300 px-3 py-1 text-lg font-black tracking-widest text-slate-200">
+            CANCELLED
+          </p>
+        )}
         {data.stamped && (
           <p className="mt-3 inline-block -rotate-3 rounded-lg border-4 border-emerald-400 px-3 py-1 text-lg font-black tracking-widest text-emerald-300">
             {data.stamped}
@@ -139,7 +148,12 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
             <div className="flex justify-between text-slate-500"><dt>Due</dt><dd>{data.dueDate}</dd></div>
           )}
         </dl>
-        {data.note && <p className="mt-3 text-sm text-slate-600">{data.note}</p>}
+        {data.voided && (
+        <p className="mt-3 rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-600">
+          This invoice was cancelled by the seller. No payment is due.
+        </p>
+      )}
+      {data.note && <p className="mt-3 text-sm text-slate-600">{data.note}</p>}
       </section>
 
       {data.payTo && (data.payTo.paymentLink || data.payTo.accountNumber) && (
@@ -354,6 +368,7 @@ function SellerApp() {
         ) : (
           <>
             <ProfileForm initial={profile} onSaved={refresh} />
+            <AccountData />
             {supabase && (
               <button
                 className={`${ghostBtn} mt-4 w-full`}
@@ -536,6 +551,11 @@ function InvoiceDetail({
       {error && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
+      {invoice.voidedAt ? (
+        <p className="mt-4 rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-600">
+          Cancelled{invoice.voidReason ? ` — ${invoice.voidReason}` : ''}. No payment is due and this sale is out of your books.
+        </p>
+      ) : (
       <div className="mt-4 grid gap-2">
         <a className={`${primaryBtn} w-full`} href={invoice.whatsapp.invoice} target="_blank" rel="noreferrer">
           {t.sendWhatsapp}
@@ -549,8 +569,13 @@ function InvoiceDetail({
         )}
         <p className="break-all text-center text-xs text-slate-400">{invoice.publicLink}</p>
       </div>
+      )}
 
-      {invoice.math.balanceKobo > 0 && (
+      {!invoice.voidedAt && (
+        <InvoiceCorrections invoice={invoice} onChanged={onChanged} />
+      )}
+
+      {!invoice.voidedAt && invoice.math.balanceKobo > 0 && (
         <form className={`${cardCls} mt-4`} onSubmit={recordPayment}>
           <h3 className="font-bold">{t.recordPayment}</h3>
           <label className={`${labelCls} mt-3`} htmlFor="pay-amount">Amount (₦)</label>
@@ -578,6 +603,204 @@ function InvoiceDetail({
     </section>
   )
 }
+
+function InvoiceCorrections({ invoice, onChanged }: {
+  invoice: Invoice
+  onChanged: (inv: Invoice) => Promise<void>
+}) {
+  const [discountType, setDiscountType] = useState<'amount' | 'percent'>('amount')
+  const [discountValue, setDiscountValue] = useState(
+    invoice.math.discountKobo ? String(invoice.math.discountKobo / 100) : '')
+  const [voidReason, setVoidReason] = useState('')
+  const [confirmVoid, setConfirmVoid] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const hasPayments = invoice.payments.length > 0
+
+  async function saveDiscount(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setNotice('')
+    try {
+      const value = Math.max(0, Number(discountValue) || 0)
+      const { invoice: updated } = await api.updateDiscount(invoice.id,
+        discountType === 'percent' ? { discountPercent: value } : { discountNaira: value })
+      setNotice('Discount updated. Send the invoice link again so the customer sees the new total.')
+      await onChanged(updated)
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  async function voidIt() {
+    setBusy(true); setError('')
+    try {
+      const { invoice: updated } = await api.voidInvoice(invoice.id, voidReason.trim())
+      await onChanged(updated)
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <section className={`${cardCls} mt-4`}>
+      <h3 className="font-bold">Fix this invoice</h3>
+      {error && <p className="mt-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {notice && <p className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      <form onSubmit={saveDiscount}>
+        <label className={`${labelCls} mt-3`} htmlFor="edit-discount">Discount (0 removes it)</label>
+        <div className="flex gap-2">
+          <input id="edit-discount" className={inputCls} inputMode="decimal"
+            value={discountValue} onChange={(e) => setDiscountValue(e.target.value)}
+            placeholder={discountType === 'percent' ? 'e.g. 10' : 'e.g. 5000'} />
+          <select aria-label="Discount type" className="min-h-11 rounded-xl border border-slate-200 px-2"
+            value={discountType} onChange={(e) => setDiscountType(e.target.value as 'amount' | 'percent')}>
+            <option value="amount">₦ amount</option>
+            <option value="percent">% percent</option>
+          </select>
+        </div>
+        <button className={`${ghostBtn} mt-3 w-full`} disabled={busy}>Save discount</button>
+      </form>
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h4 className="font-bold text-rose-700">Cancel this invoice</h4>
+        {hasPayments ? (
+          <p className="mt-1 text-sm text-slate-500">
+            Payments are recorded on this invoice, so it cannot be cancelled.
+            Refund the customer directly from your bank if needed.
+          </p>
+        ) : !confirmVoid ? (
+          <button className="mt-2 min-h-11 w-full rounded-xl border border-rose-200 font-semibold text-rose-700"
+            onClick={() => setConfirmVoid(true)}>
+            Cancel invoice…
+          </button>
+        ) : (
+          <>
+            <label className={`${labelCls} mt-2`} htmlFor="void-reason">Reason (kept in your records)</label>
+            <input id="void-reason" className={inputCls} value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)} placeholder="e.g. Created by mistake" />
+            <p className="mt-2 text-sm text-slate-500">
+              The customer link will show CANCELLED, balance becomes ₦0, and the sale leaves your books. This cannot be undone.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button className={ghostBtn} onClick={() => setConfirmVoid(false)}>Keep invoice</button>
+              <button className="min-h-11 rounded-xl bg-rose-600 font-bold text-white disabled:opacity-50"
+                disabled={busy || voidReason.trim().length < 3} onClick={voidIt}>
+                Yes, cancel it
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function downloadFile(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = document.createElement('a')
+  a.href = url; a.download = name; a.click()
+  URL.revokeObjectURL(url)
+}
+function toCsv(rows: Record<string, unknown>[]): string {
+  if (!rows.length) return ''
+  const keys = Object.keys(rows[0])
+  const cell = (v: unknown) => {
+    let text = v == null ? '' : String(v)
+    if (/^[=+\-@]/.test(text)) text = `'${text}` // spreadsheet formula guard
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  }
+  return [keys.join(','), ...rows.map((r) => keys.map((k) => cell(r[k])).join(','))].join('\n')
+}
+
+function AccountData() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [confirmEmail, setConfirmEmail] = useState('')
+  const [showDelete, setShowDelete] = useState(false)
+
+  async function exportJson() {
+    setBusy(true); setError('')
+    try {
+      const data = await api.exportAccount()
+      downloadFile('biyani-export.json', JSON.stringify(data, null, 2), 'application/json')
+      setNotice('Export downloaded. Keep it somewhere safe — it is your backup.')
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  async function exportCsv() {
+    setBusy(true); setError('')
+    try {
+      const data = await api.exportAccount() as {
+        invoices: { number: string; createdAt: string; customer: { name: string; whatsapp: string }
+          math: { subtotalKobo: number; discountKobo: number; totalKobo: number; paidKobo: number; balanceKobo: number; status: string }
+          dueDate: string | null }[]
+        sales: Record<string, unknown>[]; expenses: Record<string, unknown>[]
+      }
+      downloadFile('biyani-invoices.csv', toCsv(data.invoices.map((i) => ({
+        number: i.number, date: i.createdAt.slice(0, 10), customer: i.customer.name,
+        whatsapp: i.customer.whatsapp, subtotal_naira: i.math.subtotalKobo / 100,
+        discount_naira: i.math.discountKobo / 100, total_naira: i.math.totalKobo / 100,
+        paid_naira: i.math.paidKobo / 100, balance_naira: i.math.balanceKobo / 100,
+        status: i.math.status, due_date: i.dueDate ?? '',
+      }))), 'text/csv')
+      downloadFile('biyani-sales.csv', toCsv(data.sales.map((sale) => ({
+        date: String(sale.soldAt).slice(0, 10), customer: sale.customerName ?? '',
+        total_naira: Number(sale.totalKobo) / 100, paid_naira: Number(sale.paidKobo) / 100,
+        method: sale.method, source: sale.source,
+      }))), 'text/csv')
+      downloadFile('biyani-expenses.csv', toCsv(data.expenses.map((expense) => ({
+        date: String(expense.spentAt).slice(0, 10), category: expense.category,
+        description: expense.description, amount_naira: Number(expense.amountKobo) / 100,
+        method: expense.method,
+      }))), 'text/csv')
+      setNotice('CSV files downloaded (invoices, sales, expenses).')
+    } catch (err) { setError((err as Error).message) } finally { setBusy(false) }
+  }
+  async function deleteIt() {
+    setBusy(true); setError('')
+    try {
+      await api.deleteAccount(confirmEmail.trim())
+      await supabase?.auth.signOut().catch(() => {})
+      window.location.href = '/'
+    } catch (err) { setError((err as Error).message); setBusy(false) }
+  }
+  return (
+    <section className={`${cardCls} mt-4`}>
+      <h2 className="text-xl font-extrabold">Your data</h2>
+      <p className="mt-1 text-sm text-slate-500">
+        Download everything (your backup), or delete your account permanently.
+        See our <a className="font-semibold text-emerald-700 underline" href="/privacy">Privacy Notice</a>.
+      </p>
+      {error && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {notice && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button className={ghostBtn} disabled={busy} onClick={exportJson}>Export JSON</button>
+        <button className={ghostBtn} disabled={busy} onClick={exportCsv}>Export CSV</button>
+      </div>
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h3 className="font-bold text-rose-700">Delete account</h3>
+        {!showDelete ? (
+          <button className="mt-2 min-h-11 w-full rounded-xl border border-rose-200 font-semibold text-rose-700"
+            onClick={() => setShowDelete(true)}>
+            Delete my account…
+          </button>
+        ) : (
+          <>
+            <p className="mt-1 text-sm text-slate-500">
+              This permanently deletes your business profile, customers, invoices,
+              books, stock, receipt photos and proof packs. Export first if you need a copy.
+            </p>
+            <label className={`${labelCls} mt-3`} htmlFor="delete-email">Type your account email to confirm</label>
+            <input id="delete-email" className={inputCls} inputMode="email" autoComplete="email"
+              value={confirmEmail} onChange={(e) => setConfirmEmail(e.target.value)}
+              placeholder="you@example.com" />
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button className={ghostBtn} onClick={() => setShowDelete(false)}>Keep account</button>
+              <button className="min-h-11 rounded-xl bg-rose-600 font-bold text-white disabled:opacity-50"
+                disabled={busy || !confirmEmail.includes('@')} onClick={deleteIt}>
+                Delete forever
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 
 function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> }) {
   const [aiText, setAiText] = useState('')

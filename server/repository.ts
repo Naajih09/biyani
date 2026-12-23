@@ -40,6 +40,8 @@ export interface InvoiceRow {
   number: string
   totalKobo: number
   discountKobo: number
+  voidedAt: string | null
+  voidReason: string | null
   dueDate: string | null
   note: string | null
   publicToken: string
@@ -229,6 +231,8 @@ export async function createInvoice(
     number: await nextInvoiceNumber(db, ownerId),
     totalKobo: input.totalKobo,
     discountKobo: input.discountKobo ?? 0,
+    voidedAt: null,
+    voidReason: null,
     dueDate: input.dueDate,
     note: input.note,
     publicToken: newToken(),
@@ -270,6 +274,7 @@ async function detail(db: SqlDb, invoice: InvoiceRow): Promise<InvoiceDetail> {
     invoice.dueDate,
     today(),
     Number(invoice.discountKobo ?? 0),
+    !!invoice.voidedAt,
   )
   return { ...invoice, totalKobo: Number(invoice.totalKobo), discountKobo: Number(invoice.discountKobo ?? 0), customer: { ...customers[0], name: invoice.customerName ?? customers[0]?.name }, items, payments, math }
 }
@@ -673,7 +678,7 @@ export async function proofData(db: SqlDb, ownerId: string): Promise<ProofData> 
   return {
     businessName: profile?.businessName ?? 'Seller',
     sales, expenses, products,
-    invoices: invoices.map((i) => ({
+    invoices: invoices.filter((i) => !i.voidedAt).map((i) => ({
       totalKobo: i.math.totalKobo, paidKobo: i.math.paidKobo,
       balanceKobo: i.math.balanceKobo, status: i.math.status, createdAt: i.createdAt,
     })),
@@ -844,7 +849,7 @@ export async function adminOverview(db: SqlDb) {
     invoicedKobo: number; salesKobo: number; collectedKobo: number; avgRating: number | null
   }>(
     `SELECT
-       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices) AS "invoicedKobo",
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices WHERE "voidedAt" IS NULL) AS "invoicedKobo",
        (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_sales) AS "salesKobo",
        (SELECT COALESCE(SUM("paidKobo"),0) FROM seller_sales) AS "collectedKobo",
        (SELECT AVG(rating) FROM seller_feedback WHERE rating IS NOT NULL) AS "avgRating"`)
@@ -859,7 +864,7 @@ export async function adminOverview(db: SqlDb) {
        (SELECT COUNT(*) FROM seller_products x WHERE x."ownerId" = u.id AND x.active = 1) AS "productCount",
        (SELECT COUNT(*) FROM seller_customers x WHERE x."ownerId" = u.id) AS "customerCount",
        (SELECT COUNT(*) FROM seller_feedback x WHERE x."ownerId" = u.id) AS "feedbackCount",
-       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices i WHERE i."ownerId" = u.id) AS "invoicedKobo",
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices i WHERE i."ownerId" = u.id AND i."voidedAt" IS NULL) AS "invoicedKobo",
        (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_sales x WHERE x."ownerId" = u.id) AS "salesKobo",
        (SELECT MAX(t) FROM (
           SELECT MAX("createdAt") AS t FROM seller_invoices WHERE "ownerId" = u.id
@@ -1012,4 +1017,107 @@ export async function revokeAdmin(db: SqlDb, actorEmail: string, targetEmail: st
   await db.query('DELETE FROM seller_admins WHERE email = ?', [email])
   await logAdminAudit(db, actorEmail, email, 'revoke')
   return true
+}
+
+// ---- P0 trust pass: audit log, invoice void / discount edit, export, delete ----
+
+export async function logAudit(db: SqlDb, ownerId: string | null, action: string,
+  entity: string | null, entityId: string | null, detail: Record<string, unknown> = {}) {
+  await db.query(
+    'INSERT INTO seller_audit_log (id,"ownerId",action,entity,"entityId",detail,"createdAt") VALUES (?,?,?,?,?,?,?)',
+    [randomUUID(), ownerId, action, entity, entityId, JSON.stringify(detail), now()],
+  ).catch(() => {}) // audit must never break the seller action
+}
+
+/** Void (cancel) an unpaid invoice: balance becomes ₦0, public page shows
+ *  cancelled, linked books sale is removed and stock restored. Invoices
+ *  with payments cannot be voided (money already moved — refund first,
+ *  outside Biyani, since Biyani never holds funds). */
+export async function voidInvoice(db: SqlDb, ownerId: string, id: string, reason: string) {
+  const inv = await getInvoiceForOwner(db, ownerId, id)
+  if (!inv) return { error: 'not_found' as const }
+  if (inv.voidedAt) return { error: 'already_void' as const }
+  if (inv.payments.length > 0 || inv.math.paidKobo > 0) return { error: 'has_payments' as const }
+  await db.query(
+    'UPDATE seller_invoices SET "voidedAt" = ?, "voidReason" = ?, "updatedAt" = ? WHERE id = ? AND "ownerId" = ?',
+    [now(), reason, now(), id, ownerId])
+  // Reverse the books entry created with the invoice + restore stock.
+  const sales = await db.query<{ id: string }>(
+    'SELECT id FROM seller_sales WHERE "invoiceId" = ? AND "ownerId" = ?', [id, ownerId])
+  for (const sale of sales) {
+    const items = await db.query<{ productId: string | null; quantity: number }>(
+      'SELECT "productId", quantity FROM seller_sale_items WHERE "saleId" = ?', [sale.id])
+    for (const item of items) {
+      if (item.productId)
+        await adjustStock(db, ownerId, item.productId, Number(item.quantity), 'void_invoice', sale.id)
+          .catch(() => {})
+    }
+    await db.query('DELETE FROM seller_sale_items WHERE "saleId" = ?', [sale.id])
+    await db.query('DELETE FROM seller_sales WHERE id = ? AND "ownerId" = ?', [sale.id, ownerId])
+  }
+  await logAudit(db, ownerId, 'invoice.void', 'invoice', id, { number: inv.number, reason })
+  return { invoice: await getInvoiceForOwner(db, ownerId, id) }
+}
+
+/** Edit the discount after creation. New payable total must stay above ₦0
+ *  and may not drop below what the customer already paid. Books sale total
+ *  is kept in step. */
+export async function updateInvoiceDiscount(db: SqlDb, ownerId: string, id: string,
+  discountKobo: number) {
+  const inv = await getInvoiceForOwner(db, ownerId, id)
+  if (!inv) return { error: 'not_found' as const }
+  if (inv.voidedAt) return { error: 'void' as const }
+  const subtotalKobo = inv.math.subtotalKobo
+  const totalKobo = subtotalKobo - discountKobo
+  if (discountKobo < 0 || totalKobo <= 0) return { error: 'invalid' as const }
+  if (totalKobo < inv.math.paidKobo) return { error: 'below_paid' as const }
+  await db.query(
+    'UPDATE seller_invoices SET "discountKobo" = ?, "totalKobo" = ?, "updatedAt" = ? WHERE id = ? AND "ownerId" = ?',
+    [discountKobo, totalKobo, now(), id, ownerId])
+  await db.query(
+    'UPDATE seller_sales SET "totalKobo" = ? WHERE "invoiceId" = ? AND "ownerId" = ?',
+    [totalKobo, id, ownerId]).catch(() => {})
+  await logAudit(db, ownerId, 'invoice.discount_edit', 'invoice', id,
+    { number: inv.number, fromKobo: inv.math.discountKobo, toKobo: discountKobo })
+  return { invoice: await getInvoiceForOwner(db, ownerId, id) }
+}
+
+/** Full export of the seller's own data (NDPA portability). Public share
+ *  tokens and receipt-photo image data are excluded on purpose. */
+export async function exportAccountData(db: SqlDb, ownerId: string, email: string) {
+  const [profile, customers, invoices, products, sales, expenses, closes, photos, packs, feedback] =
+    await Promise.all([
+      getProfile(db, ownerId), listCustomers(db, ownerId), listInvoices(db, ownerId),
+      listProducts(db, ownerId), listSales(db, ownerId, 100000),
+      listExpenses(db, ownerId, 100000), listDayCloses(db, ownerId, 10000),
+      listReceiptPhotos(db, ownerId, 10000), listProofPacks(db, ownerId),
+      db.query('SELECT category, rating, message, status, "createdAt" FROM seller_feedback WHERE "ownerId" = ? ORDER BY "createdAt" DESC', [ownerId]),
+    ])
+  const saleItems = await db.query(
+    `SELECT i.* FROM seller_sale_items i JOIN seller_sales s ON s.id = i."saleId"
+     WHERE s."ownerId" = ?`, [ownerId])
+  await logAudit(db, ownerId, 'account.export', 'account', ownerId, {})
+  return {
+    exportedAt: now(), app: 'biyani', accountEmail: email,
+    note: 'Money in kobo (₦1 = 100 kobo). Receipt photo images and public share tokens are not included.',
+    profile, customers, products, sales, saleItems, expenses,
+    dayCloses: closes, receiptPhotoMetadata: photos,
+    proofPacks: packs.map(({ token: _t, ...rest }) => rest),
+    feedback,
+    invoices: invoices.map((inv) => {
+      const { publicToken: _p, receiptToken: _r, ...rest } = inv
+      return rest
+    }),
+  }
+}
+
+/** Delete the seller account and all their business data. FK cascades
+ *  remove profile/customers/invoices/payments/books/photos/proof packs;
+ *  stock moves + own feedback have no cascade, so clear them first.
+ *  Caller blocks admin accounts and verifies the confirmation email. */
+export async function deleteAccount(db: SqlDb, ownerId: string) {
+  await db.query('DELETE FROM seller_stock_moves WHERE "ownerId" = ?', [ownerId]).catch(() => {})
+  await db.query('DELETE FROM seller_feedback WHERE "ownerId" = ?', [ownerId]).catch(() => {})
+  await db.query('DELETE FROM seller_users WHERE id = ?', [ownerId])
+  await logAudit(db, null, 'account.delete', 'account', null, {})
 }

@@ -264,6 +264,8 @@ export default function AuthScreen() {
         </p>
         <p className="mt-3 text-center text-xs leading-relaxed text-slate-400">
           Your money goes straight to your own bank account or payment link.
+          By continuing you agree to our <a href="/terms" className="underline">Terms</a> and{' '}
+          <a href="/privacy" className="underline">Privacy Notice</a>.
           Biyani never holds your funds.
         </p>
       </main>

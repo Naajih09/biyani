@@ -49,7 +49,7 @@ export async function handleHttp(req: Req, res: Res): Promise<void> {
   }
   let body: unknown
   try {
-    body = req.method === 'GET' || req.method === 'DELETE' ? undefined : await readBody(req)
+    body = req.method === 'GET' ? undefined : await readBody(req)
   } catch {
     return send(res, 413, { error: 'Request body too large' })
   }
@@ -70,11 +70,17 @@ export async function handleHttp(req: Req, res: Res): Promise<void> {
 function send(res: Res, status: number, body: unknown): void {
   const { status: statusFn, json: jsonFn } = res
   if (typeof statusFn === 'function' && typeof jsonFn === 'function') {
+    res.setHeader?.('x-content-type-options', 'nosniff')
+    res.setHeader?.('cache-control', 'no-store')
+    res.setHeader?.('referrer-policy', 'no-referrer')
     statusFn.call(res, status)
     jsonFn.call(res, body)
     return
   }
   res.statusCode = status
   res.setHeader('content-type', 'application/json')
+  res.setHeader('x-content-type-options', 'nosniff')
+  res.setHeader('cache-control', 'no-store')
+  res.setHeader('referrer-policy', 'no-referrer')
   res.end(JSON.stringify(body))
 }

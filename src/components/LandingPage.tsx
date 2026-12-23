@@ -304,6 +304,9 @@ export default function LandingPage() {
           <a href="#pricing">Pricing</a>
           <a href="#feedback">Feedback</a>
           <a href="/app">Sign in</a>
+          <a href="/terms">Terms</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/refunds">Refunds</a>
         </nav>
         <p className="footer-note">Biyani never holds your money. Payments go to your own bank or payment link.</p>
       </footer>

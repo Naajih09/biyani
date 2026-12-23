@@ -39,6 +39,7 @@ const TABLES = [
      "customerId" TEXT NOT NULL REFERENCES seller_customers(id) ON DELETE CASCADE,
      number TEXT NOT NULL, "customerName" TEXT, "totalKobo" INTEGER NOT NULL,
      "discountKobo" INTEGER NOT NULL DEFAULT 0,
+     "voidedAt" TEXT, "voidReason" TEXT,
      "dueDate" TEXT, note TEXT,
      "publicToken" TEXT NOT NULL UNIQUE, "receiptToken" TEXT NOT NULL UNIQUE,
      "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
@@ -146,6 +147,12 @@ const TABLES = [
      "actorEmail" TEXT NOT NULL, "targetEmail" TEXT NOT NULL,
      action TEXT NOT NULL, "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_admin_audit_created_idx ON seller_admin_audit ("createdAt")`,
+  // Append-only audit trail for sensitive seller actions (void, discount
+  // edit, export). No FK: rows survive account deletion anonymously by id.
+  `CREATE TABLE IF NOT EXISTS seller_audit_log (
+     id TEXT PRIMARY KEY, "ownerId" TEXT, action TEXT NOT NULL,
+     entity TEXT, "entityId" TEXT, detail TEXT, "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_audit_log_owner_idx ON seller_audit_log ("ownerId", "createdAt")`,
   // Seed the one super-admin on every startup (idempotent; also repairs a
   // deleted/demoted seed row so the owner can never be locked out).
   `INSERT INTO seller_admins (email, role, "grantedBy", "createdAt", "updatedAt")
@@ -164,6 +171,8 @@ const MIGRATIONS = [
   `ALTER TABLE seller_users ADD COLUMN IF NOT EXISTS "lastSeenAt" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "customerName" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "discountKobo" INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "voidedAt" TEXT`,
+  `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "voidReason" TEXT`,
   `UPDATE seller_invoices SET "customerName" = (
      SELECT s."customerName" FROM seller_sales s
      WHERE s."invoiceId" = seller_invoices.id AND s."customerName" IS NOT NULL

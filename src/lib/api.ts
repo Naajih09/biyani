@@ -32,6 +32,8 @@ export interface Invoice {
   number: string
   totalKobo: number
   discountKobo: number
+  voidedAt?: string | null
+  voidReason?: string | null
   dueDate: string | null
   note: string | null
   createdAt: string
@@ -44,7 +46,7 @@ export interface Invoice {
     totalKobo: number
     paidKobo: number
     balanceKobo: number
-    status: 'unpaid' | 'part_paid' | 'paid' | 'overdue'
+    status: 'unpaid' | 'part_paid' | 'paid' | 'overdue' | 'void'
     isOverdue: boolean
   }
   publicLink: string
@@ -107,6 +109,7 @@ export interface PublicInvoice {
   paidKobo: number
   balanceKobo: number
   status: string
+  voided?: boolean
   dueDate: string | null
   note: string | null
   createdAt: string
@@ -292,6 +295,16 @@ export const api = {
   adminFeedback: () =>
     request<{ feedback: FeedbackItem[]; summary: { total: number; averageRating: number | null } }>(
       '/api/admin/feedback'),
+  voidInvoice: (id: string, reason: string) =>
+    request<{ invoice: Invoice }>(`/api/invoices/${id}/void`, {
+      method: 'POST', body: JSON.stringify({ reason }) }),
+  updateDiscount: (id: string, input: Record<string, unknown>) =>
+    request<{ invoice: Invoice }>(`/api/invoices/${id}/discount`, {
+      method: 'PATCH', body: JSON.stringify(input) }),
+  exportAccount: () => request<Record<string, unknown>>('/api/account/export'),
+  deleteAccount: (confirmEmail: string) =>
+    request<{ ok: boolean }>('/api/account', {
+      method: 'DELETE', body: JSON.stringify({ confirmEmail }) }),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }
