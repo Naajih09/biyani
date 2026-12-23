@@ -40,7 +40,7 @@ search still required before paid launch.
 
 - **Landing page + feedback** (added 2026-12-23): `/` is a premium animated
   landing page (hero with live product mock, features, how it works, pricing
-  Free / Pro ₦5,000 launching soon, FAQ) with a public feedback section
+  free for everyone until February 2027, then Pro ₦5,000/month; FAQ) with a public feedback section
   (`/#feedback`, also `/feedback`). Feedback (optional name, 1–5 rating,
   category, message) is stored in `seller_feedback` with spam guards
   (honeypot, fill-time, link cap, per-IP hourly cap, duplicate detection;
@@ -61,6 +61,16 @@ search still required before paid launch.
   and the payload never includes passwords (none stored), bank details,
   share tokens, or customers' phone numbers.
 
+- **Voice input** (added 2026-12-23, seller feedback): tap “Say the sale” on
+  New invoice or Books quick-sale and speak the sale; the browser's own
+  speech recognition (`SpeechRecognition`/`webkitSpeechRecognition`,
+  `src/components/VoiceInputButton.tsx` + `src/lib/voice.ts`) transcribes
+  it in the seller's language (en-NG / ha-NG / yo-NG / ig-NG; Pidgin uses
+  en-NG, no Pidgin recogniser locale exists) and the same reviewable draft
+  flow runs. Biyani never records/uploads audio — only transcript text.
+  Unsupported browsers (Firefox, some webviews) show an honest
+  type-instead note; permission/no-speech/network errors are explained
+  plainly. Nothing auto-sends.
 - **AI invoice assistant** (added 2026-12-23, ForgeHacks build): type the sale
   like you would say it — "Aisha bought 2 bags of rice 85k, paid 50k" in
   English, Pidgin, Hausa, Yoruba or Igbo — and Biyani drafts the invoice (customer, items,
@@ -207,11 +217,18 @@ npm run seed:demo      # optional labelled demo data
 - **Bundled (primary):** included in the SME care plan (₦25,000/month) with
   website + WhatsApp setup — retention feature that makes the care plan
   sticky; setup done for the client during onboarding.
-- **Standalone:** free tier (e.g. 20 invoices/month, Biyani branding on
-  public pages) → Pro ₦5,000–₦10,000/month (unlimited invoices, reminders,
-  alert checker, no branding). Price against Lissafi-class competitors
-  (₦10,000/month Growth observed 2026-12-22) — undercut via bundle, not
-  headline price war.
+- **Free until February 2027 (decided 2026-12-23):** Biyani is free for
+  every customer until February 2027 — no card, no billing. Monthly
+  charging begins February 2027 for every customer (Pro ₦5,000/month
+  planned; final free/paid split to confirm before then). Copy on the
+  landing pricing/FAQ and legal pages says this plainly, with notice
+  promised before any charge. Billing (Paystack/Flutterwave
+  subscriptions, plan gating, failed-payment handling) must be built and
+  tested before February 2027 — it is not live yet.
+- **Standalone (from Feb 2027):** Pro ₦5,000–₦10,000/month (unlimited
+  invoices, reminders, alert checker, no branding). Price against
+  Lissafi-class competitors (₦10,000/month Growth observed 2026-12-22) —
+  undercut via bundle, not headline price war.
 
 ## Roadmap
 
@@ -220,6 +237,10 @@ npm run seed:demo      # optional labelled demo data
 2. WhatsApp Business API: template reminders + delivery receipts (needs
    Meta verification; `wa.me` tap-to-send until then).
 3. Status-image + caption generator (Zura ideas bank #3) as care-plan add-on.
-4. Voice-note invoice creation (Hausa/Pidgin) feeding the same invoice core.
+4. ~~Voice-note invoice creation~~ — in-app voice input shipped 2026-12-23
+   (browser speech recognition, above). WhatsApp voice-note ingestion
+   remains future work once the WhatsApp Business API lands.
+4b. Billing launch February 2027: subscriptions, plan gating, dunning,
+   receipts — build/test in January 2027, announce before first charge.
 5. Customer statements, export (CSV/PDF), multi-staff roles.
 6. Split Supabase project when revenue justifies it. Custom domain done 2026-12-23: https://biyani.com.ng (WhoGoHost, expires 2027-12-23) is canonical; biyani.vercel.app remains as fallback. Supabase Auth Site URL/redirects and social bios must point to biyani.com.ng.

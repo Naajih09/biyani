@@ -6,6 +6,8 @@ import LandingPage from './components/LandingPage.js'
 import AdminFeedback from './components/AdminFeedback.js'
 import AdminDashboard from './components/AdminDashboard.js'
 import SupportFab from './components/SupportFab.js'
+import VoiceInputButton from './components/VoiceInputButton.js'
+import { appendTranscript } from './lib/voice.js'
 import LegalPage from './components/LegalPages.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
@@ -348,7 +350,7 @@ function SellerApp() {
             )}
           </>
         ) : tab === 'books' ? (
-          <Books t={t} onChanged={refresh} />
+          <Books t={t} lang={lang} onChanged={refresh} />
         ) : tab === 'invoices' ? (
           invoices.length === 0 ? (
             <EmptyState text={t.empty} actionLabel={t.newInvoice} onAction={() => setTab('new')} />
@@ -357,6 +359,7 @@ function SellerApp() {
           )
         ) : tab === 'new' ? (
           <NewInvoice
+            lang={lang}
             onCreated={async (inv) => {
               await refresh()
               setSelected(inv)
@@ -802,7 +805,7 @@ function AccountData() {
 }
 
 
-function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> }) {
+function NewInvoice({ lang, onCreated }: { lang: Lang; onCreated: (inv: Invoice) => Promise<void> }) {
   const [aiText, setAiText] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
   const [aiInfo, setAiInfo] = useState('')
@@ -852,12 +855,13 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
     }
   }
 
-  async function runAi() {
-    if (aiText.trim().length < 3) return
+  async function runAi(overrideText?: string) {
+    const noteText = overrideText ?? aiText
+    if (noteText.trim().length < 3) return
     setAiBusy(true)
     setError('')
     try {
-      const { draft } = await api.aiInvoiceDraft(aiText)
+      const { draft } = await api.aiInvoiceDraft(noteText)
       if (draft.customerName) setCustomerName(draft.customerName)
       if (draft.customerWhatsapp) setCustomerWhatsapp(draft.customerWhatsapp)
       if (draft.items.length)
@@ -882,11 +886,16 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
     <form className={cardCls} onSubmit={submit}>
       <h2 className="text-xl font-extrabold">New invoice</h2>
       <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
-        <label className={labelCls} htmlFor="ai-note">AI invoice assistant — just type the sale</label>
+        <label className={labelCls} htmlFor="ai-note">AI invoice assistant — type or say the sale</label>
         <textarea id="ai-note" className={`${inputCls} min-h-20`} value={aiText}
           onChange={(e) => setAiText(e.target.value)}
           placeholder="Aisha bought 2 bags of rice 85k, paid 50k — English, Pidgin, Hausa, Yoruba or Igbo" />
-        <button type="button" className={`${primaryBtn} mt-2 w-full`} disabled={aiBusy} onClick={runAi}>
+        <VoiceInputButton lang={lang} contextLabel="sale" onTranscript={(spoken) => {
+          const combined = appendTranscript(aiText, spoken)
+          setAiText(combined)
+          void runAi(combined)
+        }} />
+        <button type="button" className={`${primaryBtn} mt-2 w-full`} disabled={aiBusy} onClick={() => void runAi()}>
           {aiBusy ? 'Reading your note…' : 'Create draft from note'}
         </button>
         {aiInfo && <p className="mt-2 text-sm text-emerald-900" role="status">{aiInfo}</p>}
@@ -1589,7 +1598,7 @@ function ReceiptPhotoCard({ photos, act }: { photos: ReceiptPhotoMeta[]; act: (f
 }
 
 
-function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => Promise<void> }) {
+function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; onChanged: () => Promise<void> }) {
   const [summary, setSummary] = useState<BooksSummary | null>(null)
   const [sales, setSales] = useState<Sale[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
@@ -1615,10 +1624,11 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
     catch (e) { setError((e as Error).message) }
   }
 
-  async function quickDraft() {
-    if (quickText.trim().length < 3) return
+  async function quickDraft(overrideText?: string) {
+    const noteText = overrideText ?? quickText
+    if (noteText.trim().length < 3) return
     await act(async () => {
-      const { draft } = await api.aiInvoiceDraft(quickText)
+      const { draft } = await api.aiInvoiceDraft(noteText)
       const item = draft.items[0]
       if (item) setSaleForm((f) => ({ ...f, description: item.description, quantity: String(item.quantity),
         unitPriceNaira: String(item.unitPriceNaira), customerName: draft.customerName ?? f.customerName,
@@ -1673,10 +1683,15 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
           (lowStock.length ? ` Low stock: ${lowStock.map((p) => p.name).join(', ')}.` : '')
       }) }}>
         <h3 className="font-bold">Record a sale</h3>
-        <label className={`${labelCls} mt-3`} htmlFor="quick-sale">Quick text — English, Pidgin, Hausa, Yoruba or Igbo</label>
+        <label className={`${labelCls} mt-3`} htmlFor="quick-sale">Quick text or voice — English, Pidgin, Hausa, Yoruba or Igbo</label>
         <textarea id="quick-sale" className={`${inputCls} min-h-16`} value={quickText}
           onChange={(e) => setQuickText(e.target.value)} placeholder="Sold 3 bags of rice 85k, paid 50k" />
-        <button type="button" className={`${ghostBtn} mt-2 w-full`} onClick={quickDraft}>Fill form from text</button>
+        <VoiceInputButton lang={lang} contextLabel="sale" onTranscript={(spoken) => {
+          const combined = appendTranscript(quickText, spoken)
+          setQuickText(combined)
+          void quickDraft(combined)
+        }} />
+        <button type="button" className={`${ghostBtn} mt-2 w-full`} onClick={() => void quickDraft()}>Fill form from text</button>
         <label className={`${labelCls} mt-3`} htmlFor="sale-product">Product (stock reduces automatically)</label>
         <select id="sale-product" className={inputCls} value={saleForm.productId}
           onChange={(e) => { const p = products.find((x) => x.id === e.target.value)

@@ -11,7 +11,7 @@ import FeedbackForm from './FeedbackForm.js'
 const FEATURES = [
   {
     n: '01', title: 'AI invoice assistant',
-    body: 'Type the sale like you say it — “Aisha bought 2 bags of rice 85k, paid 50k” — in English, Pidgin, Hausa, Yoruba or Igbo. Biyani drafts the invoice with a confidence score. You review, edit, send on WhatsApp.',
+    body: 'Type the sale like you say it — or tap the mic and actually say it: “Aisha bought 2 bags of rice 85k, paid 50k” — in English, Pidgin, Hausa, Yoruba or Igbo. Biyani drafts the invoice with a confidence score. You review, edit, send on WhatsApp.',
     points: ['Customer, items, prices and balance extracted', 'Warnings instead of silent guessing', 'Nothing is auto-sent'],
   },
   {
@@ -33,7 +33,7 @@ const FEATURES = [
 
 const STEPS = [
   { n: '1', title: 'Create your account', body: 'Sign up, add your business name, WhatsApp number and your own bank details or payment link. Under two minutes.' },
-  { n: '2', title: 'Type the sale', body: 'One sentence in English, Pidgin, Hausa, Yoruba or Igbo becomes a reviewable invoice draft. Confirm it, send it on WhatsApp.' },
+  { n: '2', title: 'Type or say the sale', body: 'One sentence — typed or spoken — in English, Pidgin, Hausa, Yoruba or Igbo becomes a reviewable invoice draft. Confirm it, send it on WhatsApp.' },
   { n: '3', title: 'Get paid, stay in control', body: 'Customers pay you directly. Track part payments, send polite reminders, stamp PAID IN FULL receipts, close the day.' },
 ]
 
@@ -41,7 +41,8 @@ const FAQS = [
   { q: 'Does Biyani hold my money?', a: 'No. Customers pay your own bank account or your own Paystack/Flutterwave link. Biyani never touches or escrows your funds.' },
   { q: 'Do I need WhatsApp Business API?', a: 'No. Biyani works with tap-to-send WhatsApp links today, so your personal number stays yours. A dedicated business line is on the roadmap.' },
   { q: 'Which languages does it speak?', a: 'English, Nigerian Pidgin, Hausa, Yoruba and Igbo — in the interface, the AI invoice assistant, reminders and ask-your-books.' },
-  { q: 'What does it cost?', a: 'The core is free. Pro (₦5,000/month) is launching soon with proof packs, advanced books and priority support. No card needed to start.' },
+  { q: 'What does it cost?', a: 'Biyani is free for everyone until February 2027 — no card needed. From February 2027, monthly charging begins (Pro ₦5,000/month, with proof packs, advanced books and priority support). We will tell you clearly before any charge, and you can export your data any time.' },
+  { q: 'Can I talk instead of typing?', a: 'Yes. On the New invoice and Books screens, tap “Say the sale” and speak — Biyani turns your voice into a reviewable draft using your browser’s speech recognition (best in Chrome on Android). Biyani never records or uploads your audio; only the text reaches us, same as typing.' },
   { q: 'Is my business data private?', a: 'Yes. Your records are private to your account, public invoice links use unguessable tokens, and proof packs can be revoked instantly.' },
 ]
 
@@ -186,7 +187,7 @@ export default function LandingPage() {
           <div className="marquee-track">
             {Array.from({ length: 2 }).map((_, k) => (
               <span key={k}>
-                AI invoices · Part payments · PAID IN FULL receipts · Daily profit ·
+                AI invoices · Voice input · Part payments · PAID IN FULL receipts · Daily profit ·
                 Low-stock alerts · Debt reminders · Proof packs · Fake-alert checker ·&nbsp;
               </span>
             ))}
@@ -226,13 +227,13 @@ export default function LandingPage() {
 
         <section id="pricing" className="landing-section">
           <p className="section-eyebrow reveal">Pricing</p>
-          <h2 className="section-title reveal">Start free. Grow into Pro.</h2>
+          <h2 className="section-title reveal">Free until February 2027.</h2>
           <div className="pricing-grid">
             <article className="price-card reveal">
               <h3>Free</h3>
-              <p className="price">₦0<span>/forever</span></p>
+              <p className="price">₦0<span>until Feb 2027</span></p>
               <ul>
-                <li>AI invoice assistant</li>
+                <li>AI invoice assistant, typed or by voice</li>
                 <li>Invoices, part payments, stamped receipts</li>
                 <li>Polite debt reminders in 5 languages</li>
                 <li>Sales, expenses and daily profit</li>
@@ -242,7 +243,7 @@ export default function LandingPage() {
               <a href="/app" className="price-cta ghost">Start free</a>
             </article>
             <article className="price-card pro reveal">
-              <p className="pro-badge">Launching soon</p>
+              <p className="pro-badge">Charging starts Feb 2027</p>
               <h3>Pro</h3>
               <p className="price">₦5,000<span>/month</span></p>
               <ul>
@@ -257,8 +258,9 @@ export default function LandingPage() {
             </article>
           </div>
           <p className="pricing-note reveal">
-            No card to start. Pro billing is not live yet — join the waitlist through feedback
-            and we will tell you first.
+            Biyani is free for everyone until February 2027 — no card to start, nothing
+            charged. From February 2027 monthly charging begins; we will tell you clearly
+            before any charge. Join the waitlist through feedback and we will tell you first.
           </p>
         </section>
 

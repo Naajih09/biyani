@@ -25,7 +25,7 @@ const PAGES: Record<string, { title: string; intro: string; sections: Section[] 
         'Do not use Biyani for fraud, fake invoices, impersonation, spam, or anything unlawful in Nigeria. We may suspend accounts that abuse the service or other sellers.',
       ] },
       { heading: 'Free plan and Pro', body: [
-        'The core toolkit is free. A paid Pro plan (₦5,000/month) is planned; until billing launches, no card is charged and Pro features are waitlist-only. If pricing changes, we will tell you before you are charged anything.',
+        'Biyani is free for everyone until February 2027. From February 2027, monthly charging begins (Pro ₦5,000/month planned). Until then no card is charged. We will tell you clearly before the first charge and before any pricing change, and you may export your data and delete your account at any time.',
       ] },
       { heading: 'Availability and liability', body: [
         'Biyani is provided as-is. We work to keep it available and your records safe, but we cannot guarantee uninterrupted service. To the extent allowed by law, Biyani is not liable for losses from records you entered incorrectly, payments you confirmed wrongly, or disputes between you and your customers.',
@@ -44,6 +44,7 @@ const PAGES: Record<string, { title: string; intro: string; sections: Section[] 
         'Account: your email and sign-in identity (via Supabase Auth). Business profile: business name, WhatsApp number, and the bank details or payment link you choose to show customers.',
         'Business records you create: customers (name, WhatsApp number), invoices, payments, sales, expenses, products/stock, day closes, receipt photos, proof packs and feedback messages.',
         'Technical: sign-in/activity timestamps and a hashed IP address on feedback submissions for spam protection. We do not sell your data or your customers\u2019 data.',
+        'Voice input: if you tap “Say the sale”, speech recognition is done by your own browser. Biyani does not record, receive or store your audio — only the resulting text, exactly as if you typed it.',
       ] },
       { heading: 'Why and who sees it', body: [
         'Your records are used only to run your toolkit: invoices, reminders you send, books, proof packs you choose to share. Public invoice/receipt/proof links show only that document, to whoever holds the link.',
@@ -68,7 +69,7 @@ const PAGES: Record<string, { title: string; intro: string; sections: Section[] 
         'If an invoice was created by mistake and no payment was recorded, cancel it in the app (invoice → Cancel invoice). Cancelled invoices show as cancelled to the customer and leave your books.',
       ] },
       { heading: 'Biyani subscriptions', body: [
-        'Biyani is currently free and does not charge cards. When the Pro plan launches, its cancellation and refund terms will be published here before the first charge, and you will be able to cancel future renewals from your account.',
+        'Biyani is free for everyone until February 2027 and does not charge cards before then. Monthly charging begins in February 2027; cancellation and refund terms for paid plans will be published here before the first charge, and you will be able to cancel future renewals from your account.',
       ] },
       { heading: 'Help', body: [`Stuck on a payment dispute or a record you cannot fix? Email ${SUPPORT}.`] },
     ],
