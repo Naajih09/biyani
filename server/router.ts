@@ -44,6 +44,7 @@ const invoiceSchema = z.object({
         description: z.string().trim().min(1).max(200),
         quantity: z.number().positive().max(100000),
         unitPriceNaira: z.number().nonnegative().max(1_000_000_000),
+        productId: z.string().max(80).optional().nullable(),
       }),
     )
     .min(1)
@@ -52,6 +53,33 @@ const invoiceSchema = z.object({
   note: z.string().trim().max(500).optional().nullable(),
 })
 
+const productSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  unit: z.string().trim().min(1).max(30).default('piece'),
+  costNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+  sellNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+  stockQty: z.number().min(0).max(1_000_000).default(0),
+  lowStockThreshold: z.number().min(0).max(1_000_000).default(5),
+})
+const saleSchema = z.object({
+  customerName: z.string().trim().max(120).optional().nullable(),
+  items: z.array(z.object({
+    productId: z.string().max(80).optional().nullable(),
+    description: z.string().trim().min(1).max(200),
+    quantity: z.number().positive().max(100000),
+    unitPriceNaira: z.number().nonnegative().max(1_000_000_000),
+    unitCostNaira: z.number().nonnegative().max(1_000_000_000).optional(),
+  })).min(1).max(50),
+  paidNaira: z.number().nonnegative().max(1_000_000_000).optional(),
+  method: z.enum(['transfer','cash','pos','payment_link','other']).default('cash'),
+  note: z.string().trim().max(500).optional().nullable(),
+})
+const expenseSchema = z.object({
+  category: z.enum(['stock','transport','rent','fuel','data','staff','packaging','fees','other']).default('other'),
+  description: z.string().trim().min(1).max(200),
+  amountNaira: z.number().positive().max(1_000_000_000),
+  method: z.enum(['transfer','cash','pos','payment_link','other']).default('cash'),
+})
 const paymentSchema = z.object({
   amountNaira: z.number().positive().max(1_000_000_000),
   method: z.enum(['transfer', 'cash', 'pos', 'payment_link', 'other']).default('transfer'),
@@ -217,9 +245,11 @@ async function route(
 
   if (method === 'GET' && path === '/api/dashboard') {
     const dash = await repo.dashboard(db, user.id)
+    const books = await repo.booksSummary(db, user.id).catch(() => null)
     return {
       status: 200,
-      body: { ...dash, dueSoon: dash.dueSoon.map((i) => sellerView(i, profile, origin)) },
+      body: { ...dash, books, debtorsKobo: dash.outstandingKobo,
+        dueSoon: dash.dueSoon.map((i) => sellerView(i, profile, origin)) },
     }
   }
 
@@ -254,6 +284,15 @@ async function route(
       dueDate: input.dueDate ?? null,
       note: input.note ?? null,
     })
+    // Books: invoice is a sale; matching products decrement stock.
+    await repo.recordSale(db, user.id, {
+      customerName: input.customerName, invoiceId: created.id, paidKobo: 0,
+      method: 'transfer', source: 'invoice',
+      items: input.items.map((item, i) => ({
+        productId: item.productId ?? null, description: item.description,
+        quantity: item.quantity, unitPriceKobo: items[i].unitPriceKobo,
+      })),
+    }).catch((e) => console.error('ledger sale for invoice failed', e))
     const detail = await repo.getInvoiceForOwner(db, user.id, created.id)
     return { status: 201, body: { invoice: sellerView(detail!, profile, origin) } }
   }
@@ -274,6 +313,9 @@ async function route(
     const problem = validatePayment(inv.math.balanceKobo, amountKobo)
     if (problem) throw new HttpError(400, problem)
     await repo.addPayment(db, inv.id, amountKobo, input.method, input.note ?? null)
+    await db.query(
+      'UPDATE seller_sales SET "paidKobo" = "paidKobo" + ? WHERE "invoiceId" = ? AND "ownerId" = ?',
+      [amountKobo, inv.id, user.id]).catch(() => {})
     const updated = await repo.getInvoiceForOwner(db, user.id, inv.id)
     return { status: 201, body: { invoice: sellerView(updated!, profile, origin) } }
   }
@@ -287,6 +329,80 @@ async function route(
     await repo.logReminder(db, inv.id, lang)
     const view = sellerView(inv, { ...profile!, language: lang }, origin)
     return { status: 200, body: { whatsappLink: view.whatsapp.reminder, message: view.messages.reminder } }
+  }
+
+
+  if (method === 'GET' && path === '/api/books') {
+    const [summary, sales, expenses, products] = await Promise.all([
+      repo.booksSummary(db, user.id), repo.listSales(db, user.id),
+      repo.listExpenses(db, user.id), repo.listProducts(db, user.id),
+    ])
+    return { status: 200, body: { summary, sales, expenses, products } }
+  }
+  if (method === 'GET' && path === '/api/products')
+    return { status: 200, body: { products: await repo.listProducts(db, user.id) } }
+  if (method === 'POST' && path === '/api/products') {
+    const input = productSchema.parse(body)
+    const product = await repo.createProduct(db, user.id, {
+      name: input.name, unit: input.unit, costKobo: nairaToKobo(input.costNaira),
+      sellKobo: nairaToKobo(input.sellNaira), stockQty: input.stockQty,
+      lowStockThreshold: input.lowStockThreshold,
+    })
+    return { status: 201, body: { product } }
+  }
+  const productMatch = path.match(/^\/api\/products\/([^/]+)$/)
+  if (method === 'PUT' && productMatch) {
+    const input = productSchema.partial().parse(body)
+    const product = await repo.updateProduct(db, user.id, productMatch[1], {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.unit !== undefined ? { unit: input.unit } : {}),
+      ...(input.costNaira !== undefined ? { costKobo: nairaToKobo(input.costNaira) } : {}),
+      ...(input.sellNaira !== undefined ? { sellKobo: nairaToKobo(input.sellNaira) } : {}),
+      ...(input.lowStockThreshold !== undefined ? { lowStockThreshold: input.lowStockThreshold } : {}),
+    })
+    if (!product) throw new HttpError(404, 'Product not found')
+    return { status: 200, body: { product } }
+  }
+  const stockMatch = path.match(/^\/api\/products\/([^/]+)\/stock$/)
+  if (method === 'POST' && stockMatch) {
+    const input = z.object({ delta: z.number().min(-1000000).max(1000000).refine((n) => n !== 0, 'Delta must not be zero'),
+      reason: z.enum(['restock','correction','damage']).default('restock') }).parse(body)
+    const product = await repo.adjustStock(db, user.id, stockMatch[1], input.delta, input.reason)
+    if (!product) throw new HttpError(404, 'Product not found')
+    return { status: 200, body: { product } }
+  }
+  if (method === 'POST' && path === '/api/sales') {
+    const input = saleSchema.parse(body)
+    const items = input.items.map((i) => ({
+      productId: i.productId ?? null, description: i.description, quantity: i.quantity,
+      unitPriceKobo: nairaToKobo(i.unitPriceNaira),
+      ...(i.unitCostNaira !== undefined ? { unitCostKobo: nairaToKobo(i.unitCostNaira) } : {}),
+    }))
+    const totalKobo = items.reduce((a, i) => a + Math.round(i.quantity * i.unitPriceKobo), 0)
+    if (totalKobo <= 0) throw new HttpError(400, 'Sale total must be above ₦0')
+    const paidKobo = input.paidNaira !== undefined ? nairaToKobo(input.paidNaira) : totalKobo
+    if (paidKobo > totalKobo) throw new HttpError(400, 'Paid amount is more than the sale total')
+    const { sale, lowStock } = await repo.recordSale(db, user.id, {
+      customerName: input.customerName ?? null, items, paidKobo,
+      method: input.method, source: 'manual', note: input.note ?? null,
+    })
+    return { status: 201, body: { sale, lowStock } }
+  }
+  if (method === 'GET' && path === '/api/expenses')
+    return { status: 200, body: { expenses: await repo.listExpenses(db, user.id) } }
+  if (method === 'POST' && path === '/api/expenses') {
+    const input = expenseSchema.parse(body)
+    const expense = await repo.addExpense(db, user.id, {
+      category: input.category, description: input.description,
+      amountKobo: nairaToKobo(input.amountNaira), method: input.method,
+    })
+    return { status: 201, body: { expense } }
+  }
+  const expenseMatch = path.match(/^\/api\/expenses\/([^/]+)$/)
+  if (method === 'DELETE' && expenseMatch) {
+    if (!(await repo.deleteExpense(db, user.id, expenseMatch[1])))
+      throw new HttpError(404, 'Expense not found')
+    return { status: 200, body: { ok: true } }
   }
 
   if (method === 'POST' && path === '/api/alert-check') {

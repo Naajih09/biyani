@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { devAuthEnabled, supabase, supabaseConfigured, type Session } from './lib/supabase.js'
-import { api, setAccessToken, type Dashboard, type Invoice, type Profile, type PublicInvoice } from './lib/api.js'
+import { api, setAccessToken, type BooksSummary, type Dashboard, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type Sale } from './lib/api.js'
 import AuthScreen from './components/AuthScreen.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
@@ -18,21 +18,21 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     business: 'Business', outstanding: 'Outstanding', paidMonth: 'Paid this month',
     overdue: 'Overdue', dueSoon: 'Needs attention', empty: 'No invoices yet. Create your first one — it takes under 30 seconds.',
     sendWhatsapp: 'Send on WhatsApp', remind: 'Remind', receipt: 'Send receipt',
-    recordPayment: 'Record payment', balance: 'Balance', paid: 'Paid',
+    recordPayment: 'Record payment', balance: 'Balance', paid: 'Paid', books: 'Books', todaySales: 'Sales today', todayProfit: 'Profit today', expenses: 'Expenses', lowStock: 'Low stock', debtors: 'Debtors owe you',
   },
   pcm: {
     home: 'Home', invoices: 'Bills', newInvoice: 'New bill', check: 'Check alert',
     business: 'Business', outstanding: 'Money wey remain', paidMonth: 'Paid this month',
     overdue: 'Don overdue', dueSoon: 'Wey need attention', empty: 'No bill yet. Create your first one — e no reach 30 seconds.',
     sendWhatsapp: 'Send for WhatsApp', remind: 'Remind am', receipt: 'Send receipt',
-    recordPayment: 'Record payment', balance: 'Balance', paid: 'Paid',
+    recordPayment: 'Record payment', balance: 'Balance', paid: 'Paid', books: 'Books', todaySales: 'Sales today', todayProfit: 'Profit today', expenses: 'Expenses', lowStock: 'Low stock', debtors: 'Debtors owe you',
   },
   ha: {
     home: 'Gida', invoices: 'Rasitoci', newInvoice: 'Sabon rasiti', check: 'Duba alert',
     business: 'Kasuwanci', outstanding: 'Sauran kudi', paidMonth: 'An biya wannan watan',
     overdue: 'Ya wuce lokaci', dueSoon: 'Masu bukatar kulawa', empty: 'Babu rasiti tukuna. Kirkiri na farko — kasa da dakika 30.',
     sendWhatsapp: 'Aika ta WhatsApp', remind: 'Tunatar', receipt: 'Aika rasiti',
-    recordPayment: 'Rubuta biya', balance: 'Sauran', paid: 'An biya',
+    recordPayment: 'Rubuta biya', balance: 'Sauran', paid: 'An biya', books: 'Littafin kudi', todaySales: 'Sayarwa yau', todayProfit: 'Riba yau', expenses: 'Kudin da ya fita', lowStock: 'Kaya ya kare', debtors: 'Masu bin ka bashi',
   },
 }
 
@@ -147,7 +147,7 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
   )
 }
 
-type Tab = 'home' | 'invoices' | 'new' | 'check' | 'business'
+type Tab = 'home' | 'books' | 'invoices' | 'new' | 'check' | 'business'
 
 function SellerApp() {
   const [session, setSession] = useState<Session | null>(null)
@@ -222,6 +222,7 @@ function SellerApp() {
 
   const tabs: { key: Tab; label: string; icon: string }[] = [
     { key: 'home', label: t.home, icon: '⌂' },
+    { key: 'books', label: t.books, icon: '▦' },
     { key: 'invoices', label: t.invoices, icon: '▤' },
     { key: 'new', label: t.newInvoice, icon: '+' },
     { key: 'check', label: t.check, icon: '🛡' },
@@ -277,6 +278,21 @@ function SellerApp() {
               <Stat label={t.paidMonth} value={formatNaira(dashboard?.paidThisMonthKobo ?? 0)} />
               <Stat label={t.overdue} value={String(dashboard?.overdueCount ?? 0)} danger={(dashboard?.overdueCount ?? 0) > 0} />
             </section>
+            {dashboard?.books && (
+              <>
+                <section className="mt-2 grid grid-cols-3 gap-2">
+                  <Stat label={t.todaySales} value={formatNaira(dashboard.books.today.salesKobo)} />
+                  <Stat label={t.todayProfit} value={formatNaira(dashboard.books.today.netProfitKobo)} danger={dashboard.books.today.netProfitKobo < 0} />
+                  <Stat label={t.debtors} value={formatNaira(dashboard.debtorsKobo ?? dashboard.outstandingKobo)} />
+                </section>
+                {dashboard.books.lowStock.length > 0 && (
+                  <button className="mt-2 w-full rounded-2xl bg-amber-50 p-3 text-left text-sm font-semibold text-amber-800"
+                    onClick={() => setTab('books')}>
+                    ⚠ {t.lowStock}: {dashboard.books.lowStock.map((p) => `${p.name} (${p.stockQty} ${p.unit})`).join(', ')}
+                  </button>
+                )}
+              </>
+            )}
             <h2 className="mb-2 mt-6 font-bold">{t.dueSoon}</h2>
             {dashboard && dashboard.dueSoon.length === 0 ? (
               <EmptyState text={t.empty} actionLabel={t.newInvoice} onAction={() => setTab('new')} />
@@ -284,6 +300,8 @@ function SellerApp() {
               <InvoiceList invoices={dashboard?.dueSoon ?? []} t={t} onSelect={setSelected} />
             )}
           </>
+        ) : tab === 'books' ? (
+          <Books t={t} onChanged={refresh} />
         ) : tab === 'invoices' ? (
           invoices.length === 0 ? (
             <EmptyState text={t.empty} actionLabel={t.newInvoice} onAction={() => setTab('new')} />
@@ -319,7 +337,7 @@ function SellerApp() {
         className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]"
         aria-label="Main"
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-5">
+        <div className="mx-auto grid max-w-2xl grid-cols-6">
           {tabs.map((item) => (
             <button
               key={item.key}
@@ -819,5 +837,199 @@ function ProfileForm({
         </button>
       </form>
     </main>
+  )
+}
+
+function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => Promise<void> }) {
+  const [summary, setSummary] = useState<BooksSummary | null>(null)
+  const [sales, setSales] = useState<Sale[]>([])
+  const [expenses, setExpenses] = useState<Expense[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [quickText, setQuickText] = useState('')
+  const [saleForm, setSaleForm] = useState({ productId: '', description: '', quantity: '1', unitPriceNaira: '', paidNaira: '', customerName: '' })
+  const [expenseForm, setExpenseForm] = useState({ category: 'other', description: '', amountNaira: '' })
+  const [productForm, setProductForm] = useState({ name: '', unit: 'piece', costNaira: '', sellNaira: '', stockQty: '', lowStockThreshold: '5' })
+
+  const load = useCallback(async () => {
+    const data = await api.books()
+    setSummary(data.summary); setSales(data.sales); setExpenses(data.expenses); setProducts(data.products)
+  }, [])
+  useEffect(() => { load().catch((e: Error) => setError(e.message)) }, [load])
+
+  async function act(fn: () => Promise<string>) {
+    setError(''); setNotice('')
+    try { setNotice(await fn()); await load(); await onChanged() }
+    catch (e) { setError((e as Error).message) }
+  }
+
+  async function quickDraft() {
+    if (quickText.trim().length < 3) return
+    await act(async () => {
+      const { draft } = await api.aiInvoiceDraft(quickText)
+      const item = draft.items[0]
+      if (item) setSaleForm((f) => ({ ...f, description: item.description, quantity: String(item.quantity),
+        unitPriceNaira: String(item.unitPriceNaira), customerName: draft.customerName ?? f.customerName,
+        paidNaira: draft.paidNaira !== null && draft.paidNaira !== undefined ? String(draft.paidNaira) : f.paidNaira }))
+      return `Draft ready (${Math.round(draft.confidence * 100)}% confident). Check the sale form below, then save.`
+    })
+  }
+
+  const period = (label: string, p: BooksSummary['today'] | undefined) => (
+    <div className="rounded-2xl bg-white p-3 shadow-sm">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 text-base font-extrabold">{formatNaira(p?.salesKobo ?? 0)}</p>
+      <p className="text-xs text-slate-500">
+        profit {formatNaira(p?.netProfitKobo ?? 0)}
+        {p?.marginPercent !== null && p?.marginPercent !== undefined ? ` · margin ${p.marginPercent}%` : ''}
+        <br />expenses {formatNaira(p?.expensesKobo ?? 0)} · {p?.saleCount ?? 0} sales
+      </p>
+    </div>
+  )
+
+  return (
+    <section className="space-y-4">
+      <h2 className="text-xl font-extrabold">{t.books}</h2>
+      {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {notice && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
+      <div className="grid grid-cols-3 gap-2">
+        {period('Today', summary?.today)}{period('This week', summary?.week)}{period('This month', summary?.month)}
+      </div>
+      {summary && summary.lowStock.length > 0 && (
+        <p className="rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+          ⚠ {t.lowStock}: {summary.lowStock.map((p) => `${p.name} (${p.stockQty} ${p.unit} left)`).join(', ')}
+        </p>
+      )}
+
+      <form className={cardCls} onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const product = products.find((p) => p.id === saleForm.productId)
+        const { sale, lowStock } = await api.recordSale({
+          customerName: saleForm.customerName || null,
+          items: [{ productId: saleForm.productId || null,
+            description: saleForm.description || product?.name || '',
+            quantity: Number(saleForm.quantity), unitPriceNaira: Number(saleForm.unitPriceNaira) }],
+          ...(saleForm.paidNaira ? { paidNaira: Number(saleForm.paidNaira) } : {}),
+          method: 'cash',
+        })
+        setSaleForm({ productId: '', description: '', quantity: '1', unitPriceNaira: '', paidNaira: '', customerName: '' })
+        return `Sale recorded: ${formatNaira(sale.totalKobo)}.` +
+          (lowStock.length ? ` Low stock: ${lowStock.map((p) => p.name).join(', ')}.` : '')
+      }) }}>
+        <h3 className="font-bold">Record a sale</h3>
+        <label className={`${labelCls} mt-3`} htmlFor="quick-sale">Quick text — English, Pidgin or Hausa</label>
+        <textarea id="quick-sale" className={`${inputCls} min-h-16`} value={quickText}
+          onChange={(e) => setQuickText(e.target.value)} placeholder="Sold 3 bags of rice 85k, paid 50k" />
+        <button type="button" className={`${ghostBtn} mt-2 w-full`} onClick={quickDraft}>Fill form from text</button>
+        <label className={`${labelCls} mt-3`} htmlFor="sale-product">Product (stock reduces automatically)</label>
+        <select id="sale-product" className={inputCls} value={saleForm.productId}
+          onChange={(e) => { const p = products.find((x) => x.id === e.target.value)
+            setSaleForm({ ...saleForm, productId: e.target.value,
+              description: p?.name ?? saleForm.description,
+              unitPriceNaira: p ? String(p.sellKobo / 100) : saleForm.unitPriceNaira }) }}>
+          <option value="">— not a stocked product —</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.stockQty} {p.unit} · {formatNaira(p.sellKobo)}</option>)}
+        </select>
+        <label className={`${labelCls} mt-3`} htmlFor="sale-desc">What sold</label>
+        <input id="sale-desc" className={inputCls} required value={saleForm.description}
+          onChange={(e) => setSaleForm({ ...saleForm, description: e.target.value })} />
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <input className={inputCls} required inputMode="decimal" aria-label="Quantity" placeholder="Qty"
+            value={saleForm.quantity} onChange={(e) => setSaleForm({ ...saleForm, quantity: e.target.value })} />
+          <input className={inputCls} required inputMode="decimal" aria-label="Unit price naira" placeholder="Price ₦"
+            value={saleForm.unitPriceNaira} onChange={(e) => setSaleForm({ ...saleForm, unitPriceNaira: e.target.value })} />
+          <input className={inputCls} inputMode="decimal" aria-label="Paid naira, blank means full" placeholder="Paid ₦"
+            value={saleForm.paidNaira} onChange={(e) => setSaleForm({ ...saleForm, paidNaira: e.target.value })} />
+        </div>
+        <input className={`${inputCls} mt-2`} aria-label="Customer name optional" placeholder="Customer (optional)"
+          value={saleForm.customerName} onChange={(e) => setSaleForm({ ...saleForm, customerName: e.target.value })} />
+        <button className={`${primaryBtn} mt-4 w-full`}>Save sale</button>
+      </form>
+
+      <form className={cardCls} onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        await api.addExpense({ category: expenseForm.category, description: expenseForm.description,
+          amountNaira: Number(expenseForm.amountNaira), method: 'cash' })
+        setExpenseForm({ category: 'other', description: '', amountNaira: '' })
+        return 'Expense recorded.'
+      }) }}>
+        <h3 className="font-bold">{t.expenses}</h3>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <select className={inputCls} aria-label="Expense category" value={expenseForm.category}
+            onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })}>
+            {['stock','transport','rent','fuel','data','staff','packaging','fees','other'].map((c) =>
+              <option key={c} value={c}>{c}</option>)}
+          </select>
+          <input className={inputCls} required inputMode="decimal" aria-label="Expense amount naira" placeholder="Amount ₦"
+            value={expenseForm.amountNaira} onChange={(e) => setExpenseForm({ ...expenseForm, amountNaira: e.target.value })} />
+        </div>
+        <input className={`${inputCls} mt-2`} required aria-label="Expense description" placeholder="e.g. Transport to market"
+          value={expenseForm.description} onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })} />
+        <button className={`${primaryBtn} mt-4 w-full`}>Save expense</button>
+      </form>
+
+      <section className={cardCls}>
+        <h3 className="font-bold">Stock {summary ? `· value ${formatNaira(summary.stockValueKobo)}` : ''}</h3>
+        {products.length === 0
+          ? <p className="mt-2 text-sm text-slate-600">No products yet. Add what you sell to track stock and profit.</p>
+          : <ul className="mt-2 divide-y divide-slate-100">
+              {products.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-2 py-2.5 text-sm">
+                  <span><strong className="block">{p.name}</strong>
+                    <span className={p.stockQty <= p.lowStockThreshold ? 'font-semibold text-amber-700' : 'text-slate-500'}>
+                      {p.stockQty} {p.unit} left · sell {formatNaira(p.sellKobo)} · cost {formatNaira(p.costKobo)}
+                    </span></span>
+                  <button className="min-h-11 rounded-xl bg-emerald-50 px-3 font-semibold text-emerald-700"
+                    onClick={() => void act(async () => {
+                      const qty = window.prompt(`Restock ${p.name}: how many ${p.unit} added?`)
+                      if (!qty || !(Number(qty) > 0)) return 'Restock cancelled.'
+                      await api.adjustStock(p.id, Number(qty))
+                      return `${p.name} restocked by ${qty}.`
+                    })}>+ Stock</button>
+                </li>))}
+            </ul>}
+        <form className="mt-4" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+          await api.createProduct({ name: productForm.name, unit: productForm.unit,
+            costNaira: Number(productForm.costNaira || 0), sellNaira: Number(productForm.sellNaira || 0),
+            stockQty: Number(productForm.stockQty || 0), lowStockThreshold: Number(productForm.lowStockThreshold || 5) })
+          setProductForm({ name: '', unit: 'piece', costNaira: '', sellNaira: '', stockQty: '', lowStockThreshold: '5' })
+          return 'Product added.'
+        }) }}>
+          <input className={inputCls} required aria-label="Product name" placeholder="Product name"
+            value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} />
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <input className={inputCls} aria-label="Unit" placeholder="Unit (bag, piece…)" value={productForm.unit}
+              onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })} />
+            <input className={inputCls} inputMode="decimal" aria-label="Stock quantity" placeholder="Stock qty"
+              value={productForm.stockQty} onChange={(e) => setProductForm({ ...productForm, stockQty: e.target.value })} />
+            <input className={inputCls} inputMode="decimal" aria-label="Cost price naira" placeholder="Cost ₦"
+              value={productForm.costNaira} onChange={(e) => setProductForm({ ...productForm, costNaira: e.target.value })} />
+            <input className={inputCls} inputMode="decimal" aria-label="Sell price naira" placeholder="Sell ₦"
+              value={productForm.sellNaira} onChange={(e) => setProductForm({ ...productForm, sellNaira: e.target.value })} />
+          </div>
+          <button className={`${ghostBtn} mt-3 w-full`}>+ Add product</button>
+        </form>
+      </section>
+
+      <section className={cardCls}>
+        <h3 className="font-bold">Recent activity</h3>
+        <ul className="mt-2 space-y-1 text-sm">
+          {sales.slice(0, 10).map((s) => (
+            <li key={s.id} className="flex justify-between gap-2">
+              <span>{new Date(s.soldAt).toLocaleDateString('en-NG')} · Sale{s.customerName ? ` · ${s.customerName}` : ''}{s.source === 'invoice' ? ' (invoice)' : ''}</span>
+              <strong className="text-emerald-700">+{formatNaira(s.totalKobo)}</strong>
+            </li>))}
+          {expenses.slice(0, 10).map((x) => (
+            <li key={x.id} className="flex justify-between gap-2">
+              <span>{new Date(x.spentAt).toLocaleDateString('en-NG')} · {x.description}</span>
+              <span className="flex items-center gap-2">
+                <strong className="text-rose-600">−{formatNaira(x.amountKobo)}</strong>
+                <button className="min-h-11 px-1 font-semibold text-slate-400" aria-label={`Delete expense ${x.description}`}
+                  onClick={() => void act(async () => { await api.deleteExpense(x.id); return 'Expense deleted.' })}>✕</button>
+              </span>
+            </li>))}
+          {sales.length === 0 && expenses.length === 0 && <li className="text-slate-500">Nothing recorded yet.</li>}
+        </ul>
+      </section>
+    </section>
   )
 }

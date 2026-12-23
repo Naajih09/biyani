@@ -50,12 +50,33 @@ export interface Invoice {
   messages: { invoice: string; reminder: string; receipt: string }
 }
 
+export interface Product {
+  id: string; name: string; unit: string; costKobo: number; sellKobo: number
+  stockQty: number; lowStockThreshold: number
+}
+export interface Sale {
+  id: string; customerName: string | null; totalKobo: number; costKobo: number
+  paidKobo: number; method: string; source: string; soldAt: string
+}
+export interface Expense {
+  id: string; category: string; description: string; amountKobo: number; method: string; spentAt: string
+}
+export interface PeriodSummary {
+  salesKobo: number; costKobo: number; grossProfitKobo: number; expensesKobo: number
+  netProfitKobo: number; marginPercent: number | null; collectedKobo: number; saleCount: number
+}
+export interface BooksSummary {
+  today: PeriodSummary; week: PeriodSummary; month: PeriodSummary
+  lowStock: Product[]; stockValueKobo: number; productCount: number
+}
 export interface Dashboard {
   outstandingKobo: number
   overdueCount: number
   paidThisMonthKobo: number
   invoiceCount: number
   dueSoon: Invoice[]
+  books?: BooksSummary | null
+  debtorsKobo?: number
 }
 
 export interface PublicInvoice {
@@ -132,6 +153,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+  books: () => request<{ summary: BooksSummary; sales: Sale[]; expenses: Expense[]; products: Product[] }>('/api/books'),
+  createProduct: (input: Record<string, unknown>) =>
+    request<{ product: Product }>('/api/products', { method: 'POST', body: JSON.stringify(input) }),
+  adjustStock: (id: string, delta: number) =>
+    request<{ product: Product }>(`/api/products/${id}/stock`, { method: 'POST', body: JSON.stringify({ delta, reason: 'restock' }) }),
+  recordSale: (input: Record<string, unknown>) =>
+    request<{ sale: Sale; lowStock: Product[] }>('/api/sales', { method: 'POST', body: JSON.stringify(input) }),
+  addExpense: (input: Record<string, unknown>) =>
+    request<{ expense: Expense }>('/api/expenses', { method: 'POST', body: JSON.stringify(input) }),
+  deleteExpense: (id: string) =>
+    request<{ ok: boolean }>(`/api/expenses/${id}`, { method: 'DELETE' }),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }

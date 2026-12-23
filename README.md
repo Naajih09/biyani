@@ -40,6 +40,14 @@ search still required before paid launch.
   → explained risk signals (amount mismatch, pressure language, debit vs
   credit, pending/reversed). Clearly labelled guidance, not a guarantee —
   only the seller's bank app confirms money landed.
+- **Books (Phase 1, 2026-12-23)**: sales ledger (quick-text via the AI parser
+  or form; invoices auto-record as sales), expenses by category, products
+  with cost/sell price + stock that decrements on sale/invoice, low-stock
+  alerts, restock, and today/week/month sales − cost − expenses = profit
+  with margin % on Home + Books tab. Debtors total from outstanding invoices.
+  Tables `seller_products/sales/sale_items/expenses/stock_moves`
+  (migration `20261223000002_biyani_books.sql`; runtime also creates them
+  idempotently on startup, so deploy applies it).
 - Dashboard: outstanding, paid this month, overdue count, needs-attention list.
 - Empty states are real; demo data only via `npm run seed:demo` (labelled).
 
