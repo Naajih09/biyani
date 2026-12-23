@@ -76,7 +76,7 @@ function PhoneMock() {
     <div className="phone" aria-hidden="true">
       <div className="phone-notch" />
       <div className="phone-head">
-        <span>Biyani<span className="text-emerald-400">.</span></span>
+        <span>Biyani<span className="text-[#0a7c5c]">.</span></span>
         <span className="phone-lang">Pidgin</span>
       </div>
       <div className="phone-card phone-ai">
@@ -84,7 +84,7 @@ function PhoneMock() {
         <p className="phone-quote">“Aisha bought 2 bags of rice 85k, paid 50k”</p>
         <div className="phone-row"><span>Aisha · 2 × Rice bag</span><strong>₦85,000</strong></div>
         <div className="phone-row muted"><span>Paid</span><span>₦50,000</span></div>
-        <div className="phone-row"><span>Balance</span><strong className="text-amber-600">₦35,000</strong></div>
+        <div className="phone-row"><span>Balance</span><strong>₦35,000</strong></div>
         <div className="phone-conf"><span style={{ width: '92%' }} /></div>
         <p className="phone-note">92% confident · review before sending</p>
       </div>
@@ -142,12 +142,12 @@ function FeedbackForm() {
 
   if (done)
     return (
-      <div className="rounded-3xl bg-emerald-50 p-6 text-center" role="status">
-        <p className="font-display text-2xl font-semibold text-[#052e22]">Thank you.</p>
-        <p className="mt-2 text-sm leading-relaxed text-emerald-900">
+      <div className="rounded-3xl bg-[#e7f3ed] p-6 text-center" role="status">
+        <p className="font-display text-2xl font-semibold text-[#101613]">Thank you.</p>
+        <p className="mt-2 text-sm leading-relaxed text-[#3d4741]">
           Your feedback is in. We read every message and use it to decide what Biyani builds next.
         </p>
-        <button type="button" className="mt-4 min-h-11 rounded-full border border-emerald-700 px-5 font-semibold text-emerald-800"
+        <button type="button" className="mt-4 min-h-11 rounded-full border border-[#0a7c5c] px-5 font-semibold text-[#075e45]"
           onClick={() => { setDone(false); setMessage(''); setRating(0); startedAt.current = Date.now() }}>
           Send another
         </button>
@@ -157,7 +157,7 @@ function FeedbackForm() {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate={false}>
       <div>
-        <span className="mb-1 block text-sm font-semibold text-slate-700" id="fb-rating-label">
+        <span className="mb-1 block text-sm font-semibold text-[#2b3530]" id="fb-rating-label">
           How is Biyani working for you?
         </span>
         <div className="flex gap-1" role="radiogroup" aria-labelledby="fb-rating-label">
@@ -166,7 +166,7 @@ function FeedbackForm() {
               aria-label={`${star} star${star > 1 ? 's' : ''}`}
               onClick={() => setRating(rating === star ? 0 : star)}
               className={`min-h-11 min-w-11 rounded-full text-2xl leading-none transition active:scale-90 ${
-                star <= rating ? 'text-amber-500' : 'text-slate-300'}`}>
+                star <= rating ? 'text-amber-500' : 'text-[#d8dcd6]'}`}>
               ★
             </button>
           ))}
@@ -174,14 +174,14 @@ function FeedbackForm() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="fb-name" className="mb-1 block text-sm font-semibold text-slate-700">
-            Your name <span className="font-normal text-slate-400">(optional)</span>
+          <label htmlFor="fb-name" className="mb-1 block text-sm font-semibold text-[#2b3530]">
+            Your name <span className="font-normal text-[#8a948e]">(optional)</span>
           </label>
           <input id="fb-name" className="landing-input" autoComplete="name" maxLength={80}
             placeholder="e.g. Amina, Aisha Stores" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div>
-          <label htmlFor="fb-category" className="mb-1 block text-sm font-semibold text-slate-700">Topic</label>
+          <label htmlFor="fb-category" className="mb-1 block text-sm font-semibold text-[#2b3530]">Topic</label>
           <select id="fb-category" className="landing-input" value={category}
             onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -189,13 +189,13 @@ function FeedbackForm() {
         </div>
       </div>
       <div>
-        <label htmlFor="fb-message" className="mb-1 block text-sm font-semibold text-slate-700">
+        <label htmlFor="fb-message" className="mb-1 block text-sm font-semibold text-[#2b3530]">
           Your feedback
         </label>
         <textarea id="fb-message" className="landing-input min-h-32" required minLength={3} maxLength={2000}
           placeholder="What works, what doesn't, what should we build next?"
           value={message} onChange={(e) => setMessage(e.target.value)} />
-        <p className="mt-1 text-right text-xs text-slate-400">{message.length}/2000</p>
+        <p className="mt-1 text-right text-xs text-[#8a948e]">{message.length}/2000</p>
       </div>
       {/* Honeypot: humans never see or fill this. */}
       <div className="absolute -left-[9999px] top-auto h-px w-px overflow-hidden" aria-hidden="true">
@@ -205,7 +205,7 @@ function FeedbackForm() {
       </div>
       {error && <p role="alert" className="rounded-2xl bg-rose-50 p-3 text-sm font-medium text-rose-800">{error}</p>}
       <button type="submit" disabled={busy}
-        className="min-h-12 w-full rounded-full bg-[#052e22] px-6 font-semibold text-white transition hover:bg-emerald-900 active:scale-[0.99] disabled:opacity-50 sm:w-auto">
+        className="min-h-12 w-full rounded-full bg-[#0a7c5c] px-6 font-semibold text-white transition hover:bg-[#075e45] active:scale-[0.99] disabled:opacity-50 sm:w-auto">
         {busy ? 'Sending…' : 'Send feedback'}
       </button>
     </form>
@@ -218,7 +218,7 @@ export default function LandingPage() {
     <div ref={ref} className="landing">
       <header className="landing-header">
         <a href="/" className="font-display text-2xl font-bold tracking-tight">
-          Biyani<span className="text-emerald-400">.</span>
+          Biyani<span className="text-[#0a7c5c]">.</span>
         </a>
         <nav className="hidden items-center gap-6 text-sm font-semibold md:flex" aria-label="Landing">
           <a href="#features">Features</a>
@@ -229,7 +229,7 @@ export default function LandingPage() {
         </nav>
         <div className="flex items-center gap-2">
           <a href="/app" className="min-h-11 content-center rounded-full px-3 font-semibold">Sign in</a>
-          <a href="/app" className="min-h-11 content-center rounded-full bg-amber-400 px-4 font-bold text-[#052e22] transition hover:bg-amber-300 active:scale-95">
+          <a href="/app" className="min-h-11 content-center rounded-full bg-[#0a7c5c] px-4 font-bold text-white transition hover:bg-[#075e45] active:scale-95">
             Start free
           </a>
         </div>
@@ -376,7 +376,7 @@ export default function LandingPage() {
       </main>
 
       <footer className="landing-footer">
-        <p className="font-display text-xl font-bold">Biyani<span className="text-emerald-400">.</span></p>
+        <p className="font-display text-xl font-bold">Biyani<span className="text-[#0a7c5c]">.</span></p>
         <p>Biya ni — “pay me” in Hausa. Invoices, books and proof for WhatsApp sellers.</p>
         <nav aria-label="Footer">
           <a href="#features">Features</a>
