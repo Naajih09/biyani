@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { devAuthEnabled, supabase, supabaseConfigured, type Session } from './lib/supabase.js'
-import { api, setAccessToken, type BooksSummary, type Dashboard, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type Sale } from './lib/api.js'
+import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale } from './lib/api.js'
 import AuthScreen from './components/AuthScreen.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
@@ -840,11 +840,232 @@ function ProfileForm({
   )
 }
 
+function AskBooks() {
+  const [question, setQuestion] = useState('')
+  const [result, setResult] = useState<AskAnswer | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const suggestions = ['How much did I sell this week?', 'Who dey owe me?', 'Wetin sell pass?', 'Nawa riba ta yau?', 'What is running low?']
+  async function ask(q: string) {
+    if (q.trim().length < 3) return
+    setBusy(true); setError('')
+    try { setResult((await api.askBooks(q)).answer) }
+    catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <section className={cardCls}>
+      <h3 className="font-bold">Ask your books</h3>
+      <p className="mt-1 text-sm text-slate-600">English, Pidgin or Hausa. Answers come only from your own records — no invented numbers.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {suggestions.map((s) => (
+          <button key={s} type="button" className="min-h-11 rounded-full bg-emerald-50 px-3 text-sm font-semibold text-emerald-800"
+            onClick={() => { setQuestion(s); void ask(s) }}>{s}</button>
+        ))}
+      </div>
+      <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void ask(question) }}>
+        <input className={inputCls} value={question} onChange={(e) => setQuestion(e.target.value)}
+          placeholder="e.g. How much profit this month?" aria-label="Ask your books" />
+        <button className={`${primaryBtn} mt-2 w-full`} disabled={busy}>{busy ? 'Checking your records…' : 'Ask'}</button>
+      </form>
+      {error && <p className="mt-2 text-sm text-rose-700">{error}</p>}
+      {result && (
+        <div className="mt-3 rounded-2xl bg-emerald-50 p-3" role="status">
+          <p className="font-semibold text-emerald-950">{result.answer}</p>
+          <p className="mt-1 text-xs text-emerald-800">
+            From your records{result.engine.includes('llm') ? ' (AI helped understand the question; numbers are from your books)' : ''}.
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function DayCloseCard({ closes, act }: { closes: DayClose[]; act: (fn: () => Promise<string>) => Promise<void> }) {
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const [date, setDate] = useState(todayStr)
+  const [cash, setCash] = useState('')
+  const [transfer, setTransfer] = useState('')
+  const [pos, setPos] = useState('')
+  const [preview, setPreview] = useState<{ recordedSalesKobo: number; recordedCollectedKobo: number; expensesKobo: number; saleCount: number } | null>(null)
+  useEffect(() => {
+    api.dayClosePreview(date).then((r) => setPreview(r.totals)).catch(() => setPreview(null))
+  }, [date, closes.length])
+  const counted = (Number(cash) || 0) + (Number(transfer) || 0) + (Number(pos) || 0)
+  const gap = preview ? Math.round(counted * 100) - preview.recordedCollectedKobo : 0
+  return (
+    <section className={cardCls}>
+      <h3 className="font-bold">Close the day</h3>
+      <p className="mt-1 text-sm text-slate-600">Count cash + transfers received. Biyani compares with recorded collections and flags forgotten sales.</p>
+      {preview && (
+        <p className="mt-2 rounded-xl bg-slate-50 p-3 text-sm">
+          Recorded {date}: sales <strong>{formatNaira(preview.recordedSalesKobo)}</strong> ({preview.saleCount}),
+          collected <strong>{formatNaira(preview.recordedCollectedKobo)}</strong>,
+          expenses {formatNaira(preview.expensesKobo)}.
+          {counted > 0 && <> Counted {formatNaira(Math.round(counted * 100))} — gap{' '}
+            <strong className={gap === 0 ? 'text-emerald-700' : gap > 0 ? 'text-amber-700' : 'text-rose-600'}>
+              {gap >= 0 ? '+' : ''}{formatNaira(gap)}</strong>.</>}
+        </p>
+      )}
+      <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+        const { close } = await api.saveDayClose({ closeDate: date, cashNaira: Number(cash || 0),
+          transferNaira: Number(transfer || 0), posNaira: Number(pos || 0) })
+        return close.message ?? `Day closed: gap ${formatNaira(close.gapKobo)}.`
+      }) }}>
+        <label className={labelCls} htmlFor="close-date">Date</label>
+        <input id="close-date" type="date" className={inputCls} max={todayStr} value={date}
+          onChange={(e) => setDate(e.target.value)} required />
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <input className={inputCls} inputMode="decimal" aria-label="Cash counted naira" placeholder="Cash ₦"
+            value={cash} onChange={(e) => setCash(e.target.value)} />
+          <input className={inputCls} inputMode="decimal" aria-label="Transfers received naira" placeholder="Transfer ₦"
+            value={transfer} onChange={(e) => setTransfer(e.target.value)} />
+          <input className={inputCls} inputMode="decimal" aria-label="POS received naira" placeholder="POS ₦"
+            value={pos} onChange={(e) => setPos(e.target.value)} />
+        </div>
+        <button className={`${primaryBtn} mt-3 w-full`}>Save day close</button>
+      </form>
+      {closes.length > 0 && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {closes.slice(0, 5).map((c) => (
+            <li key={c.id} className="flex justify-between gap-2">
+              <span>{c.closeDate} · counted {formatNaira(c.countedKobo)}</span>
+              <strong className={c.gapKobo === 0 ? 'text-emerald-700' : c.gapKobo > 0 ? 'text-amber-700' : 'text-rose-600'}>
+                {c.gapKobo >= 0 ? '+' : ''}{formatNaira(c.gapKobo)}
+              </strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** Compress a receipt photo on-device (max 1280px JPEG) before upload. */
+async function fileToDataUrl(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file).catch(() => null)
+  if (!bitmap) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(new Error('Could not read that photo'))
+      reader.readAsDataURL(file)
+    })
+  }
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.82)
+}
+
+function ReceiptPhotoCard({ photos, act }: { photos: ReceiptPhotoMeta[]; act: (fn: () => Promise<string>) => Promise<void> }) {
+  const [dataUrl, setDataUrl] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [engine, setEngine] = useState('manual')
+  const [note, setNote] = useState('')
+  const [form, setForm] = useState({ kind: 'expense', description: '', amountNaira: '', category: 'other' })
+  const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState('')
+
+  async function onFile(file: File | undefined) {
+    if (!file) return
+    setBusy(true); setNote('')
+    try {
+      const url = await fileToDataUrl(file)
+      setDataUrl(url); setFileName(file.name)
+      const { draft } = await api.extractReceipt(url, file.name)
+      setEngine(draft.engine); setNote(draft.note)
+      setForm((f) => ({ ...f,
+        description: draft.description ?? f.description,
+        amountNaira: draft.amountNaira ? String(draft.amountNaira) : f.amountNaira,
+        category: draft.category ?? f.category }))
+    } catch (e) { setNote((e as Error).message) } finally { setBusy(false) }
+  }
+
+  return (
+    <section className={cardCls}>
+      <h3 className="font-bold">Receipt photo</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        Snap a receipt. If OCR is configured it pre-fills the form; otherwise you fill it
+        from the photo. Either way the image is saved with the record.
+      </p>
+      <label className={`${ghostBtn} mt-3 w-full cursor-pointer`}>
+        {busy ? 'Reading photo…' : dataUrl ? 'Choose a different photo' : 'Take / choose receipt photo'}
+        <input type="file" accept="image/*" capture="environment" className="hidden"
+          onChange={(e) => void onFile(e.target.files?.[0])} />
+      </label>
+      {dataUrl && <img src={dataUrl} alt="Receipt preview" className="mt-3 max-h-64 w-full rounded-2xl object-contain bg-slate-50" />}
+      {note && <p className="mt-2 text-sm text-slate-600" role="status">{note}</p>}
+      {dataUrl && (
+        <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+          let refId: string | null = null
+          if (form.kind === 'expense') {
+            const { expense } = await api.addExpense({ category: form.category,
+              description: form.description, amountNaira: Number(form.amountNaira), method: 'cash' })
+            refId = expense.id
+          } else {
+            const { sale } = await api.recordSale({ items: [{ description: form.description,
+              quantity: 1, unitPriceNaira: Number(form.amountNaira) }], method: 'cash', note: 'From receipt photo' })
+            refId = sale.id
+          }
+          await api.saveReceiptPhoto({ dataUrl, fileName: fileName || 'receipt.jpg',
+            kind: form.kind, refId, ocrEngine: engine })
+          setDataUrl(''); setForm({ kind: 'expense', description: '', amountNaira: '', category: 'other' })
+          return `${form.kind === 'expense' ? 'Expense' : 'Sale'} saved with receipt photo attached.`
+        }) }}>
+          <div className="grid grid-cols-2 gap-2">
+            <select className={inputCls} aria-label="Record type" value={form.kind}
+              onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+              <option value="expense">Expense (money out)</option>
+              <option value="sale">Sale (money in)</option>
+            </select>
+            <select className={inputCls} aria-label="Category" value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              {['stock','transport','rent','fuel','data','staff','packaging','fees','other'].map((c) =>
+                <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+          <input className={`${inputCls} mt-2`} required aria-label="Description" placeholder="What was it for?"
+            value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <input className={`${inputCls} mt-2`} required inputMode="decimal" aria-label="Amount naira" placeholder="Amount ₦"
+            value={form.amountNaira} onChange={(e) => setForm({ ...form, amountNaira: e.target.value })} />
+          <button className={`${primaryBtn} mt-3 w-full`}>Save with photo</button>
+        </form>
+      )}
+      {photos.length > 0 && (
+        <ul className="mt-4 space-y-1 text-sm">
+          {photos.slice(0, 8).map((ph) => (
+            <li key={ph.id} className="flex items-center justify-between gap-2">
+              <span>{new Date(ph.createdAt).toLocaleDateString('en-NG')} · {ph.kind} · {ph.fileName}</span>
+              <span className="flex gap-1">
+                <button className="min-h-11 px-2 font-semibold text-emerald-700"
+                  onClick={() => void api.getReceiptPhoto(ph.id).then((r) => setViewing(r.photo.dataUrl))}>View</button>
+                <button className="min-h-11 px-2 font-semibold text-slate-400" aria-label={`Delete photo ${ph.fileName}`}
+                  onClick={() => void act(async () => { await api.deleteReceiptPhoto(ph.id); return 'Receipt photo deleted.' })}>✕</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {viewing && (
+        <div>
+          <img src={viewing} alt="Saved receipt" className="mt-3 max-h-96 w-full rounded-2xl object-contain bg-slate-50" />
+          <button className={`${ghostBtn} mt-2 w-full`} onClick={() => setViewing('')}>Close photo</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+
 function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => Promise<void> }) {
   const [summary, setSummary] = useState<BooksSummary | null>(null)
   const [sales, setSales] = useState<Sale[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  const [closes, setCloses] = useState<DayClose[]>([])
+  const [photos, setPhotos] = useState<ReceiptPhotoMeta[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [quickText, setQuickText] = useState('')
@@ -854,7 +1075,7 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
 
   const load = useCallback(async () => {
     const data = await api.books()
-    setSummary(data.summary); setSales(data.sales); setExpenses(data.expenses); setProducts(data.products)
+    setSummary(data.summary); setSales(data.sales); setExpenses(data.expenses); setProducts(data.products); setCloses(data.closes ?? []); setPhotos(data.photos ?? [])
   }, [])
   useEffect(() => { load().catch((e: Error) => setError(e.message)) }, [load])
 
@@ -901,6 +1122,10 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
           ⚠ {t.lowStock}: {summary.lowStock.map((p) => `${p.name} (${p.stockQty} ${p.unit} left)`).join(', ')}
         </p>
       )}
+
+      <AskBooks />
+      <DayCloseCard closes={closes} act={act} />
+      <ReceiptPhotoCard photos={photos} act={act} />
 
       <form className={cardCls} onSubmit={(e) => { e.preventDefault(); void act(async () => {
         const product = products.find((p) => p.id === saleForm.productId)

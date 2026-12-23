@@ -8,6 +8,8 @@ import {
 import { invoiceMessage, receiptMessage, reminderMessage, type Lang } from '../shared/templates.js'
 import { checkAlert } from '../shared/alert.js'
 import { draftInvoiceFromNote } from './ai.js'
+import { answerQuestion, ASK_SUGGESTIONS } from '../shared/ask-books.js'
+import { classifyWithLlmFallback, extractReceipt } from './phase2-ai.js'
 
 /**
  * Framework-agnostic API router. Vercel functions (api/*.ts) and the Vite dev
@@ -333,11 +335,13 @@ async function route(
 
 
   if (method === 'GET' && path === '/api/books') {
-    const [summary, sales, expenses, products] = await Promise.all([
+    const [summary, sales, expenses, products, closes, photos] = await Promise.all([
       repo.booksSummary(db, user.id), repo.listSales(db, user.id),
       repo.listExpenses(db, user.id), repo.listProducts(db, user.id),
+      repo.listDayCloses(db, user.id).catch(() => []),
+      repo.listReceiptPhotos(db, user.id).catch(() => []),
     ])
-    return { status: 200, body: { summary, sales, expenses, products } }
+    return { status: 200, body: { summary, sales, expenses, products, closes, photos } }
   }
   if (method === 'GET' && path === '/api/products')
     return { status: 200, body: { products: await repo.listProducts(db, user.id) } }
@@ -424,6 +428,79 @@ async function route(
   if (method === 'POST' && path === '/api/ai/invoice-draft') {
     const input = z.object({ text: z.string().trim().min(3).max(2000) }).parse(body)
     return { status: 200, body: { draft: await draftInvoiceFromNote(input.text) } }
+  }
+
+  // ---- Phase 2: day-close, ask-your-books, receipt photos ----
+  const dayClosePreview = path.match(/^\/api\/day-close\/(\d{4}-\d{2}-\d{2})$/)
+  if (method === 'GET' && dayClosePreview) {
+    const [totals, closes] = await Promise.all([
+      repo.dayTotals(db, user.id, dayClosePreview[1]), repo.listDayCloses(db, user.id),
+    ])
+    return { status: 200, body: { totals, closes,
+      existing: closes.find((c) => c.closeDate === dayClosePreview[1]) ?? null } }
+  }
+  if (method === 'GET' && path === '/api/day-closes')
+    return { status: 200, body: { closes: await repo.listDayCloses(db, user.id) } }
+  if (method === 'POST' && path === '/api/day-close') {
+    const input = z.object({
+      closeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      cashNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+      transferNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+      posNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+      note: z.string().trim().max(300).optional().nullable(),
+    }).parse(body)
+    if (input.closeDate > repo.today()) throw new HttpError(400, 'Close date cannot be in the future')
+    const close = await repo.saveDayClose(db, user.id, {
+      closeDate: input.closeDate, cashKobo: nairaToKobo(input.cashNaira),
+      transferKobo: nairaToKobo(input.transferNaira), posKobo: nairaToKobo(input.posNaira),
+      note: input.note ?? null,
+    })
+    return { status: 201, body: { close } }
+  }
+  if (method === 'POST' && path === '/api/books/ask') {
+    const input = z.object({ question: z.string().trim().min(3).max(500) }).parse(body)
+    const [data, forced] = await Promise.all([
+      repo.askData(db, user.id), classifyWithLlmFallback(input.question),
+    ])
+    return { status: 200, body: { answer: answerQuestion(input.question, data, repo.today(), forced),
+      suggestions: ASK_SUGGESTIONS } }
+  }
+  const receiptImageSchema = z.object({
+    dataUrl: z.string().max(3_000_000)
+      .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, 'Upload a JPEG, PNG or WebP photo'),
+    fileName: z.string().trim().min(1).max(200).default('receipt.jpg'),
+  })
+  if (method === 'POST' && path === '/api/receipts/extract') {
+    const input = receiptImageSchema.parse(body)
+    return { status: 200, body: { draft: await extractReceipt(input.dataUrl) } }
+  }
+  if (method === 'POST' && path === '/api/receipts') {
+    const input = receiptImageSchema.extend({
+      kind: z.enum(['expense', 'sale', 'unassigned']).default('expense'),
+      refId: z.string().max(80).optional().nullable(),
+      ocrEngine: z.enum(['manual', 'gemini-vision']).default('manual'),
+    }).parse(body)
+    const mimeType = input.dataUrl.slice(5, input.dataUrl.indexOf(';'))
+    const sizeBytes = Math.floor((input.dataUrl.length - input.dataUrl.indexOf(',') - 1) * 0.75)
+    if (sizeBytes > 2_000_000) throw new HttpError(413, 'Photo is too large — retake it closer or use a smaller image')
+    const photo = await repo.addReceiptPhoto(db, user.id, {
+      kind: input.kind, refId: input.refId ?? null, fileName: input.fileName,
+      mimeType, sizeBytes, dataUrl: input.dataUrl, ocrEngine: input.ocrEngine,
+    })
+    return { status: 201, body: { photo } }
+  }
+  if (method === 'GET' && path === '/api/receipts')
+    return { status: 200, body: { photos: await repo.listReceiptPhotos(db, user.id) } }
+  const receiptMatch = path.match(/^\/api\/receipts\/([^/]+)$/)
+  if (method === 'GET' && receiptMatch) {
+    const photo = await repo.getReceiptPhoto(db, user.id, receiptMatch[1])
+    if (!photo) throw new HttpError(404, 'Receipt photo not found')
+    return { status: 200, body: { photo } }
+  }
+  if (method === 'DELETE' && receiptMatch) {
+    if (!(await repo.deleteReceiptPhoto(db, user.id, receiptMatch[1])))
+      throw new HttpError(404, 'Receipt photo not found')
+    return { status: 200, body: { ok: true } }
   }
 
   throw new HttpError(404, 'Not found')

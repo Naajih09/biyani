@@ -48,6 +48,18 @@ search still required before paid launch.
   Tables `seller_products/sales/sale_items/expenses/stock_moves`
   (migration `20261223000002_biyani_books.sql`; runtime also creates them
   idempotently on startup, so deploy applies it).
+- **Books Phase 2 (2026-12-23)**: day-close reconciliation (count cash +
+  transfer + POS vs recorded collections; extra money flags likely forgotten
+  sales, short flags till expenses/counting errors; one saved close per day),
+  ask-your-books Q&A in English/Pidgin/Hausa ("How much did I sell this
+  week?", "Who dey owe me?", "Wetin sell pass?", "Nawa riba ta yau?")
+  answered deterministically from the seller's own records — an LLM, when
+  configured, may only classify an unrecognised question, never produce
+  numbers — and receipt-photo entry (photo compressed on-device, attached to
+  the expense/sale record; Gemini vision pre-fills when `GEMINI_API_KEY` is
+  set, otherwise honest manual guided entry, no fake OCR). Tables
+  `seller_day_closes/seller_receipt_photos` (migration
+  `20261223000003_biyani_phase2.sql`; runtime creates them idempotently).
 - Dashboard: outstanding, paid this month, overdue count, needs-attention list.
 - Empty states are real; demo data only via `npm run seed:demo` (labelled).
 

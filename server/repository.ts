@@ -513,3 +513,132 @@ export async function booksSummary(db: SqlDb, ownerId: string) {
     productCount: products.length,
   }
 }
+
+// ---- Phase 2: day-close, ask-your-books data, receipt photos ----
+import { reconcileDay, type AskData } from '../shared/ask-books.js'
+
+export interface DayCloseRow {
+  id: string; ownerId: string; closeDate: string
+  cashKobo: number; transferKobo: number; posKobo: number; countedKobo: number
+  recordedSalesKobo: number; recordedCollectedKobo: number; expensesKobo: number
+  gapKobo: number; status: string; note: string | null; createdAt: string; updatedAt: string
+}
+const numClose = (r: DayCloseRow): DayCloseRow => ({
+  ...r, cashKobo: Number(r.cashKobo), transferKobo: Number(r.transferKobo),
+  posKobo: Number(r.posKobo), countedKobo: Number(r.countedKobo),
+  recordedSalesKobo: Number(r.recordedSalesKobo),
+  recordedCollectedKobo: Number(r.recordedCollectedKobo),
+  expensesKobo: Number(r.expensesKobo), gapKobo: Number(r.gapKobo),
+})
+
+/** Recorded totals for one calendar date (sales sold that day). */
+export async function dayTotals(db: SqlDb, ownerId: string, date: string) {
+  const [sales, expenses] = await Promise.all([
+    listSales(db, ownerId, 1000), listExpenses(db, ownerId, 1000),
+  ])
+  const daySales = sales.filter((s) => s.soldAt.slice(0, 10) === date)
+  return {
+    date,
+    recordedSalesKobo: daySales.reduce((a, s) => a + s.totalKobo, 0),
+    recordedCollectedKobo: daySales.reduce((a, s) => a + s.paidKobo, 0),
+    expensesKobo: expenses.filter((e) => e.spentAt.slice(0, 10) === date)
+      .reduce((a, e) => a + e.amountKobo, 0),
+    saleCount: daySales.length,
+  }
+}
+
+export async function saveDayClose(db: SqlDb, ownerId: string, input: {
+  closeDate: string; cashKobo: number; transferKobo: number; posKobo: number; note: string | null
+}): Promise<DayCloseRow & { message: string }> {
+  const totals = await dayTotals(db, ownerId, input.closeDate)
+  const result = reconcileDay({ ...input, ...totals })
+  const existing = await db.query<DayCloseRow>(
+    'SELECT * FROM seller_day_closes WHERE "ownerId" = ? AND "closeDate" = ?',
+    [ownerId, input.closeDate])
+  const row: DayCloseRow = {
+    id: existing[0]?.id ?? randomUUID(), ownerId, closeDate: input.closeDate,
+    cashKobo: input.cashKobo, transferKobo: input.transferKobo, posKobo: input.posKobo,
+    countedKobo: result.countedKobo, recordedSalesKobo: totals.recordedSalesKobo,
+    recordedCollectedKobo: totals.recordedCollectedKobo, expensesKobo: totals.expensesKobo,
+    gapKobo: result.gapKobo, status: result.status, note: input.note,
+    createdAt: existing[0]?.createdAt ?? now(), updatedAt: now(),
+  }
+  if (existing[0]) {
+    await db.query(
+      `UPDATE seller_day_closes SET "cashKobo"=?,"transferKobo"=?,"posKobo"=?,"countedKobo"=?,
+       "recordedSalesKobo"=?,"recordedCollectedKobo"=?,"expensesKobo"=?,"gapKobo"=?,status=?,note=?,"updatedAt"=?
+       WHERE id=? AND "ownerId"=?`,
+      [row.cashKobo, row.transferKobo, row.posKobo, row.countedKobo, row.recordedSalesKobo,
+       row.recordedCollectedKobo, row.expensesKobo, row.gapKobo, row.status, row.note,
+       row.updatedAt, row.id, ownerId])
+  } else {
+    await db.query(
+      `INSERT INTO seller_day_closes (id,"ownerId","closeDate","cashKobo","transferKobo","posKobo",
+       "countedKobo","recordedSalesKobo","recordedCollectedKobo","expensesKobo","gapKobo",status,note,"createdAt","updatedAt")
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [row.id, ownerId, row.closeDate, row.cashKobo, row.transferKobo, row.posKobo, row.countedKobo,
+       row.recordedSalesKobo, row.recordedCollectedKobo, row.expensesKobo, row.gapKobo,
+       row.status, row.note, row.createdAt, row.updatedAt])
+  }
+  return { ...row, message: result.message }
+}
+
+export async function listDayCloses(db: SqlDb, ownerId: string, limit = 14): Promise<DayCloseRow[]> {
+  const rows = await db.query<DayCloseRow>(
+    'SELECT * FROM seller_day_closes WHERE "ownerId" = ? ORDER BY "closeDate" DESC LIMIT ?',
+    [ownerId, limit])
+  return rows.map(numClose)
+}
+
+export async function askData(db: SqlDb, ownerId: string): Promise<AskData> {
+  const [sales, expenses, products, invoices, items] = await Promise.all([
+    listSales(db, ownerId, 1000), listExpenses(db, ownerId, 1000),
+    listProducts(db, ownerId), listInvoices(db, ownerId),
+    db.query<{ description: string; quantity: number; lineTotalKobo: number; soldAt: string }>(
+      `SELECT i.description, i.quantity, i."lineTotalKobo", s."soldAt"
+       FROM seller_sale_items i JOIN seller_sales s ON s.id = i."saleId"
+       WHERE s."ownerId" = ?`, [ownerId]),
+  ])
+  return {
+    sales, expenses, products,
+    items: items.map((i) => ({ ...i, quantity: Number(i.quantity), lineTotalKobo: Number(i.lineTotalKobo) })),
+    debtors: invoices.filter((i) => i.math.balanceKobo > 0)
+      .map((i) => ({ customerName: i.customer.name, balanceKobo: i.math.balanceKobo })),
+  }
+}
+
+export interface ReceiptPhotoRow {
+  id: string; ownerId: string; kind: string; refId: string | null
+  fileName: string; mimeType: string; sizeBytes: number; dataUrl: string
+  ocrEngine: string; createdAt: string
+}
+export async function addReceiptPhoto(db: SqlDb, ownerId: string, input: {
+  kind: string; refId: string | null; fileName: string; mimeType: string
+  sizeBytes: number; dataUrl: string; ocrEngine: string
+}): Promise<Omit<ReceiptPhotoRow, 'dataUrl'>> {
+  const row: ReceiptPhotoRow = { id: randomUUID(), ownerId, ...input, createdAt: now() }
+  await db.query(
+    `INSERT INTO seller_receipt_photos (id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","dataUrl","ocrEngine","createdAt")
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [row.id, ownerId, row.kind, row.refId, row.fileName, row.mimeType, row.sizeBytes,
+     row.dataUrl, row.ocrEngine, row.createdAt])
+  const { dataUrl: _omit, ...meta } = row
+  return meta
+}
+export async function listReceiptPhotos(db: SqlDb, ownerId: string, limit = 30) {
+  const rows = await db.query<Omit<ReceiptPhotoRow, 'dataUrl'>>(
+    `SELECT id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","ocrEngine","createdAt"
+     FROM seller_receipt_photos WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT ?`,
+    [ownerId, limit])
+  return rows.map((r) => ({ ...r, sizeBytes: Number(r.sizeBytes) }))
+}
+export async function getReceiptPhoto(db: SqlDb, ownerId: string, id: string) {
+  const rows = await db.query<ReceiptPhotoRow>(
+    'SELECT * FROM seller_receipt_photos WHERE id = ? AND "ownerId" = ?', [id, ownerId])
+  return rows[0] ? { ...rows[0], sizeBytes: Number(rows[0].sizeBytes) } : null
+}
+export async function deleteReceiptPhoto(db: SqlDb, ownerId: string, id: string): Promise<boolean> {
+  if (!(await getReceiptPhoto(db, ownerId, id))) return false
+  await db.query('DELETE FROM seller_receipt_photos WHERE id = ? AND "ownerId" = ?', [id, ownerId])
+  return true
+}

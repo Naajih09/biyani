@@ -69,6 +69,19 @@ export interface BooksSummary {
   today: PeriodSummary; week: PeriodSummary; month: PeriodSummary
   lowStock: Product[]; stockValueKobo: number; productCount: number
 }
+export interface DayClose {
+  id: string; closeDate: string; cashKobo: number; transferKobo: number; posKobo: number
+  countedKobo: number; recordedSalesKobo: number; recordedCollectedKobo: number
+  expensesKobo: number; gapKobo: number; status: string; note: string | null; message?: string
+}
+export interface ReceiptPhotoMeta {
+  id: string; kind: string; refId: string | null; fileName: string; mimeType: string
+  sizeBytes: number; ocrEngine: string; createdAt: string
+}
+export interface AskAnswer {
+  intent: string; period: string; language: string; answer: string
+  facts: Record<string, number | string | null>; engine: string; suggestions: string[]
+}
 export interface Dashboard {
   outstandingKobo: number
   overdueCount: number
@@ -153,7 +166,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
-  books: () => request<{ summary: BooksSummary; sales: Sale[]; expenses: Expense[]; products: Product[] }>('/api/books'),
+  books: () => request<{ summary: BooksSummary; sales: Sale[]; expenses: Expense[]; products: Product[]; closes: DayClose[]; photos: ReceiptPhotoMeta[] }>('/api/books'),
   createProduct: (input: Record<string, unknown>) =>
     request<{ product: Product }>('/api/products', { method: 'POST', body: JSON.stringify(input) }),
   adjustStock: (id: string, delta: number) =>
@@ -164,6 +177,21 @@ export const api = {
     request<{ expense: Expense }>('/api/expenses', { method: 'POST', body: JSON.stringify(input) }),
   deleteExpense: (id: string) =>
     request<{ ok: boolean }>(`/api/expenses/${id}`, { method: 'DELETE' }),
+  dayClosePreview: (date: string) =>
+    request<{ totals: { date: string; recordedSalesKobo: number; recordedCollectedKobo: number; expensesKobo: number; saleCount: number }; existing: DayClose | null }>(`/api/day-close/${date}`),
+  saveDayClose: (input: Record<string, unknown>) =>
+    request<{ close: DayClose }>('/api/day-close', { method: 'POST', body: JSON.stringify(input) }),
+  askBooks: (question: string) =>
+    request<{ answer: AskAnswer; suggestions: string[] }>('/api/books/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+  extractReceipt: (dataUrl: string, fileName: string) =>
+    request<{ draft: { engine: string; description: string | null; amountNaira: number | null; category: string | null; date: string | null; note: string } }>(
+      '/api/receipts/extract', { method: 'POST', body: JSON.stringify({ dataUrl, fileName }) }),
+  saveReceiptPhoto: (input: Record<string, unknown>) =>
+    request<{ photo: ReceiptPhotoMeta }>('/api/receipts', { method: 'POST', body: JSON.stringify(input) }),
+  getReceiptPhoto: (id: string) =>
+    request<{ photo: ReceiptPhotoMeta & { dataUrl: string } }>(`/api/receipts/${id}`),
+  deleteReceiptPhoto: (id: string) =>
+    request<{ ok: boolean }>(`/api/receipts/${id}`, { method: 'DELETE' }),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }
