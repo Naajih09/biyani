@@ -642,3 +642,95 @@ export async function deleteReceiptPhoto(db: SqlDb, ownerId: string, id: string)
   await db.query('DELETE FROM seller_receipt_photos WHERE id = ? AND "ownerId" = ?', [id, ownerId])
   return true
 }
+
+// ---- Phase 3: proof packs, credit-readiness, pricing advisor ----
+import {
+  buildProofPack, creditReadiness, productMargins,
+  type ProofData, type ProofPackSnapshot,
+} from '../shared/proof.js'
+
+export async function proofData(db: SqlDb, ownerId: string): Promise<ProofData> {
+  const [profile, sales, expenses, products, invoices, closes] = await Promise.all([
+    getProfile(db, ownerId), listSales(db, ownerId, 5000), listExpenses(db, ownerId, 5000),
+    listProducts(db, ownerId), listInvoices(db, ownerId), listDayCloses(db, ownerId, 500),
+  ])
+  return {
+    businessName: profile?.businessName ?? 'Seller',
+    sales, expenses, products,
+    invoices: invoices.map((i) => ({
+      totalKobo: i.math.totalKobo, paidKobo: i.math.paidKobo,
+      balanceKobo: i.math.balanceKobo, status: i.math.status, createdAt: i.createdAt,
+    })),
+    dayCloses: closes,
+  }
+}
+
+/** Live preview (not saved): snapshot the seller would share right now. */
+export async function proofPreview(db: SqlDb, ownerId: string) {
+  const data = await proofData(db, ownerId)
+  const generatedAt = now()
+  return {
+    snapshot: buildProofPack(data, generatedAt),
+    credit: creditReadiness(data, generatedAt),
+    margins: productMargins(data.products),
+  }
+}
+
+export interface ProofPackRow {
+  id: string; ownerId: string; token: string; title: string | null
+  snapshot: string; viewCount: number; revokedAt: string | null; createdAt: string
+}
+const packMeta = (r: ProofPackRow) => ({
+  id: r.id, token: r.token, title: r.title, viewCount: Number(r.viewCount),
+  revokedAt: r.revokedAt, createdAt: r.createdAt,
+  generatedAt: (JSON.parse(r.snapshot) as ProofPackSnapshot).generatedAt,
+})
+
+/** Create a dated, immutable snapshot with an unguessable share token. */
+export async function createProofPack(db: SqlDb, ownerId: string, title: string | null) {
+  const data = await proofData(db, ownerId)
+  const snapshot = buildProofPack(data, now())
+  const row: ProofPackRow = {
+    id: randomUUID(), ownerId, token: newToken(), title,
+    snapshot: JSON.stringify(snapshot), viewCount: 0, revokedAt: null, createdAt: now(),
+  }
+  await db.query(
+    `INSERT INTO seller_proof_packs (id,"ownerId",token,title,snapshot,"viewCount","revokedAt","createdAt")
+     VALUES (?,?,?,?,?,0,NULL,?)`,
+    [row.id, ownerId, row.token, row.title, row.snapshot, row.createdAt])
+  return { ...packMeta(row), snapshot }
+}
+
+export async function listProofPacks(db: SqlDb, ownerId: string) {
+  const rows = await db.query<ProofPackRow>(
+    'SELECT * FROM seller_proof_packs WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT 30',
+    [ownerId])
+  return rows.map(packMeta)
+}
+
+/** Seller-controlled sharing: revoke kills the public link immediately. */
+export async function revokeProofPack(db: SqlDb, ownerId: string, id: string): Promise<boolean> {
+  const rows = await db.query<{ id: string }>(
+    'SELECT id FROM seller_proof_packs WHERE id = ? AND "ownerId" = ?', [id, ownerId])
+  if (!rows[0]) return false
+  await db.query(
+    'UPDATE seller_proof_packs SET "revokedAt" = ? WHERE id = ? AND "ownerId" = ?',
+    [now(), id, ownerId])
+  return true
+}
+
+/** Public token view. Revoked or unknown tokens are indistinguishable (404). */
+export async function getProofPackByToken(db: SqlDb, token: string) {
+  if (!/^[A-Za-z0-9_-]{40,}$/.test(token)) return null
+  const rows = await db.query<ProofPackRow>(
+    'SELECT * FROM seller_proof_packs WHERE token = ?', [token])
+  const row = rows[0]
+  if (!row || row.revokedAt) return null
+  await db.query(
+    'UPDATE seller_proof_packs SET "viewCount" = "viewCount" + 1 WHERE id = ?', [row.id])
+    .catch(() => {})
+  return {
+    title: row.title, createdAt: row.createdAt,
+    snapshot: JSON.parse(row.snapshot) as ProofPackSnapshot,
+  }
+}

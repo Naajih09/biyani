@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { devAuthEnabled, supabase, supabaseConfigured, type Session } from './lib/supabase.js'
-import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale } from './lib/api.js'
+import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale, type CreditReadiness, type PriceSuggestion, type ProductMargin, type ProofPackMeta, type ProofSnapshot } from './lib/api.js'
 import AuthScreen from './components/AuthScreen.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
@@ -47,8 +47,10 @@ export default function App() {
   const path = window.location.pathname
   const publicInvoice = path.match(/^\/i\/([^/]+)$/)
   const publicReceipt = path.match(/^\/r\/([^/]+)$/)
+  const publicProof = path.match(/^\/p\/([^/]+)$/)
   if (publicInvoice) return <PublicPage token={publicInvoice[1]} kind="invoice" />
   if (publicReceipt) return <PublicPage token={publicReceipt[1]} kind="receipt" />
+  if (publicProof) return <PublicProofPage token={publicProof[1]} />
   return <SellerApp />
 }
 
@@ -840,6 +842,232 @@ function ProfileForm({
   )
 }
 
+
+function ProofSnapshotView({ snap }: { snap: ProofSnapshot }) {
+  const row = (label: string, value: string) => (
+    <div className="flex justify-between gap-3 py-1.5 text-sm"><dt className="text-slate-600">{label}</dt><dd className="font-bold text-right">{value}</dd></div>
+  )
+  return (
+    <>
+      <section className={`${cardCls} mt-4`}>
+        <h2 className="font-bold">Trading record</h2>
+        <dl className="mt-2 divide-y divide-slate-50">
+          {row('Records since', snap.firstRecordDate ?? '—')}
+          {row('Months of records', String(snap.monthsActive))}
+          {row('Total sales', `${formatNaira(snap.totals.salesKobo)} (${snap.totals.saleCount} sales)`)}
+          {row('Collected', formatNaira(snap.totals.collectedKobo))}
+          {row('Customers still owe', formatNaira(snap.totals.outstandingKobo))}
+          {row('Expenses', formatNaira(snap.totals.expensesKobo))}
+          {row('Net profit (sales − cost − expenses)', formatNaira(snap.totals.netProfitKobo))}
+          {row('Stock value at cost', `${formatNaira(snap.stock.stockValueKobo)} (${snap.stock.productCount} products)`)}
+          {row('Day closes', `${snap.dayCloses.count} (${snap.dayCloses.balancedCount} balanced)`)}
+        </dl>
+      </section>
+      <section className={`${cardCls} mt-4`}>
+        <h2 className="font-bold">Invoices &amp; payment record</h2>
+        <dl className="mt-2 divide-y divide-slate-50">
+          {row('Invoices issued', String(snap.debtors.invoiceCount))}
+          {row('Fully paid', String(snap.debtors.paidInvoiceCount))}
+          {row('Part-paid', String(snap.debtors.partPaidCount))}
+          {row('Invoiced', formatNaira(snap.debtors.invoicedKobo))}
+          {row('Collected on invoices', formatNaira(snap.debtors.invoiceCollectedKobo))}
+          {row('Collection rate', snap.debtors.collectionRatePercent !== null ? `${snap.debtors.collectionRatePercent}%` : '—')}
+        </dl>
+      </section>
+      <section className={`${cardCls} mt-4`}>
+        <h2 className="font-bold">Last 6 months</h2>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs uppercase text-slate-500">
+              <th className="py-1 pr-2">Month</th><th className="py-1 pr-2">Sales</th>
+              <th className="py-1 pr-2">Collected</th><th className="py-1">Profit</th></tr></thead>
+            <tbody>
+              {snap.monthly.map((m) => (
+                <tr key={m.month} className="border-t border-slate-50">
+                  <td className="py-1.5 pr-2 font-semibold">{m.month}</td>
+                  <td className="py-1.5 pr-2">{formatNaira(m.salesKobo)}</td>
+                  <td className="py-1.5 pr-2">{formatNaira(m.collectedKobo)}</td>
+                  <td className={`py-1.5 font-semibold ${m.netProfitKobo < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{formatNaira(m.netProfitKobo)}</td>
+                </tr>))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section className={`${cardCls} mt-4`}>
+        <h2 className="font-bold">Credit-readiness indicator: {snap.credit.score}/100 · {snap.credit.bandLabel}</h2>
+        <ul className="mt-2 space-y-2 text-sm">
+          {snap.credit.factors.map((f) => (
+            <li key={f.key}>
+              <span className="flex justify-between gap-2"><strong>{f.label}</strong><span>{f.points}/{f.maxPoints}</span></span>
+              <span className="block h-2 rounded-full bg-slate-100"><span className="block h-2 rounded-full bg-emerald-600" style={{ width: `${(f.points / f.maxPoints) * 100}%` }} /></span>
+              <span className="text-slate-600">{f.explanation}</span>
+            </li>))}
+        </ul>
+        <p className="mt-3 text-xs text-slate-500">{snap.credit.disclaimer}</p>
+      </section>
+      <p className="mt-4 text-xs leading-relaxed text-slate-500">{snap.note}</p>
+    </>
+  )
+}
+
+function PublicProofPage({ token }: { token: string }) {
+  const [data, setData] = useState<{ title: string | null; snapshot: ProofSnapshot } | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.publicProof(token).then(setData).catch((e: Error) => setError(e.message))
+  }, [token])
+  if (error)
+    return (
+      <main className="mx-auto max-w-md px-4 py-16 text-center">
+        <h1 className="text-2xl font-extrabold">Biyani</h1>
+        <p className="mt-3 text-slate-600">{error}</p>
+      </main>
+    )
+  if (!data) return <main className="px-4 py-16 text-center text-slate-500">Loading proof pack…</main>
+  const snap = data.snapshot
+  return (
+    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 print:max-w-none print:pb-4">
+      <header className="rounded-3xl bg-[#052e22] p-5 text-white print:rounded-none">
+        <p className="text-xs uppercase tracking-widest text-emerald-300">Biyani proof pack</p>
+        <h1 className="mt-1 text-2xl font-extrabold">{snap.businessName}</h1>
+        <p className="text-sm text-emerald-100">
+          {data.title ? `${data.title} · ` : ''}Generated {new Date(snap.generatedAt).toLocaleString('en-NG')}
+        </p>
+      </header>
+      <ProofSnapshotView snap={snap} />
+      <button className={`${primaryBtn} mt-4 w-full print:hidden`} onClick={() => window.print()}>
+        Print / save as PDF
+      </button>
+      <p className="mt-6 text-center text-xs text-slate-400">Powered by Biyani — proof, not promises.</p>
+    </main>
+  )
+}
+
+function ProofCard({ act }: { act: (fn: () => Promise<string>) => Promise<void> }) {
+  const [credit, setCredit] = useState<CreditReadiness | null>(null)
+  const [margins, setMargins] = useState<ProductMargin[]>([])
+  const [packs, setPacks] = useState<ProofPackMeta[]>([])
+  const [daily, setDaily] = useState<{ message: string; whatsappShare: string } | null>(null)
+  const [title, setTitle] = useState('')
+  const [priceForm, setPriceForm] = useState({ costNaira: '', targetMarginPercent: '25', feePercent: '0', fixedFeesNaira: '0' })
+  const [suggestion, setSuggestion] = useState<PriceSuggestion | null>(null)
+  const load = useCallback(async () => {
+    const r = await api.proof()
+    setCredit(r.credit); setMargins(r.margins); setPacks(r.packs); setDaily(r.dailySummary)
+  }, [])
+  useEffect(() => { load().catch(() => {}) }, [load])
+  const flagged = margins.filter((m) => m.flag !== 'ok')
+  return (
+    <section className={cardCls}>
+      <h3 className="font-bold">Proof pack &amp; credit readiness</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        A dated snapshot of your sales, profit and payment record to show a lender, partner or
+        investor. You control sharing — revoke any link anytime.
+      </p>
+      {credit && (
+        <div className="mt-3 rounded-2xl bg-emerald-50 p-3">
+          <p className="text-lg font-extrabold">{credit.score}/100 · {credit.bandLabel}</p>
+          <ul className="mt-1 space-y-1 text-sm">
+            {credit.factors.map((f) => (
+              <li key={f.key} className="flex justify-between gap-2">
+                <span>{f.label}</span><strong>{f.points}/{f.maxPoints}</strong>
+              </li>))}
+          </ul>
+          <p className="mt-2 text-xs text-slate-600">{credit.disclaimer}</p>
+        </div>
+      )}
+      <div className="mt-3 flex gap-2">
+        <input className={inputCls} aria-label="Proof pack title optional" placeholder="Title (optional, e.g. For loan officer)"
+          value={title} onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <button className={`${primaryBtn} mt-2 w-full`} onClick={() => void act(async () => {
+        const { pack } = await api.createProofPack(title)
+        setTitle(''); await load()
+        return `Proof pack created: ${pack.link}`
+      })}>Create proof pack</button>
+      {packs.length > 0 && (
+        <ul className="mt-3 space-y-2 text-sm">
+          {packs.map((pk) => (
+            <li key={pk.id} className="rounded-2xl bg-slate-50 p-3">
+              <span className="flex justify-between gap-2">
+                <strong>{pk.title || 'Proof pack'}</strong>
+                <span className="text-slate-500">{new Date(pk.createdAt).toLocaleDateString('en-NG')} · {pk.viewCount} views</span>
+              </span>
+              {pk.revokedAt
+                ? <span className="mt-1 block font-semibold text-rose-600">Sharing turned off</span>
+                : <>
+                    <a className="mt-1 block break-all font-semibold text-emerald-700" href={pk.link} target="_blank" rel="noreferrer">{pk.link}</a>
+                    <span className="mt-2 flex flex-wrap gap-2">
+                      <a className="flex min-h-11 items-center rounded-xl bg-emerald-700 px-3 font-semibold text-white"
+                        href={pk.whatsappShare} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+                      <button className="min-h-11 rounded-xl bg-white px-3 font-semibold text-slate-700"
+                        onClick={() => void navigator.clipboard?.writeText(pk.link)}>Copy link</button>
+                      <button className="min-h-11 rounded-xl bg-white px-3 font-semibold text-rose-600"
+                        onClick={() => void act(async () => { await api.revokeProofPack(pk.id); await load(); return 'Sharing turned off for that proof pack.' })}>
+                        Turn off sharing</button>
+                    </span>
+                  </>}
+            </li>))}
+        </ul>
+      )}
+      {daily && (
+        <div className="mt-4">
+          <h4 className="font-bold">Today&apos;s summary</h4>
+          <pre className="mt-1 whitespace-pre-wrap rounded-2xl bg-slate-50 p-3 text-sm">{daily.message}</pre>
+          <a className={`${ghostBtn} mt-2 w-full`} href={daily.whatsappShare} target="_blank" rel="noreferrer">
+            Share today&apos;s summary on WhatsApp
+          </a>
+        </div>
+      )}
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h4 className="font-bold">Pricing advisor</h4>
+        <p className="mt-1 text-sm text-slate-600">Cost + the margin you want + fees = a price that actually leaves profit.</p>
+        <form className="mt-2" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+          const r = await api.suggestPrice({ costNaira: Number(priceForm.costNaira),
+            targetMarginPercent: Number(priceForm.targetMarginPercent),
+            feePercent: Number(priceForm.feePercent), fixedFeesNaira: Number(priceForm.fixedFeesNaira) })
+          setSuggestion(r.suggestion)
+          return r.suggestion.explanation
+        }) }}>
+          <div className="grid grid-cols-2 gap-2">
+            <input className={inputCls} required inputMode="decimal" aria-label="Cost naira" placeholder="Cost ₦"
+              value={priceForm.costNaira} onChange={(e) => setPriceForm({ ...priceForm, costNaira: e.target.value })} />
+            <input className={inputCls} required inputMode="decimal" aria-label="Target margin percent" placeholder="Margin %"
+              value={priceForm.targetMarginPercent} onChange={(e) => setPriceForm({ ...priceForm, targetMarginPercent: e.target.value })} />
+            <input className={inputCls} inputMode="decimal" aria-label="Fee percent" placeholder="Fees % (payment/commission)"
+              value={priceForm.feePercent} onChange={(e) => setPriceForm({ ...priceForm, feePercent: e.target.value })} />
+            <input className={inputCls} inputMode="decimal" aria-label="Fixed fees naira per unit" placeholder="Fixed fees ₦/unit"
+              value={priceForm.fixedFeesNaira} onChange={(e) => setPriceForm({ ...priceForm, fixedFeesNaira: e.target.value })} />
+          </div>
+          <button className={`${ghostBtn} mt-2 w-full`}>Suggest price</button>
+        </form>
+        {suggestion && (
+          <p className="mt-2 rounded-2xl bg-emerald-50 p-3 text-sm" role="status">
+            <strong className="text-lg">{formatNaira(suggestion.suggestedPriceKobo)}</strong><br />{suggestion.explanation}
+          </p>
+        )}
+        {flagged.length > 0 && (
+          <>
+            <h4 className="mt-4 font-bold">Check these prices</h4>
+            <ul className="mt-1 space-y-1 text-sm">
+              {flagged.map((m) => (
+                <li key={m.productId ?? m.name} className="flex justify-between gap-2">
+                  <span>{m.name} · sell {formatNaira(m.sellKobo)} · cost {formatNaira(m.costKobo)}
+                    {m.marginPercent !== null ? ` · margin ${m.marginPercent}%` : ''}</span>
+                  <strong className={m.flag === 'selling_at_loss' ? 'text-rose-600' : 'text-amber-700'}>
+                    {m.flag === 'selling_at_loss' ? 'At a loss' : m.flag === 'low_margin' ? 'Low margin'
+                      : m.flag === 'missing_cost' ? 'Add cost' : 'Add price'}
+                    {m.suggestedPriceKobo ? ` → try ${formatNaira(m.suggestedPriceKobo)}` : ''}
+                  </strong>
+                </li>))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
 function AskBooks() {
   const [question, setQuestion] = useState('')
   const [result, setResult] = useState<AskAnswer | null>(null)
@@ -1126,6 +1354,7 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
       <AskBooks />
       <DayCloseCard closes={closes} act={act} />
       <ReceiptPhotoCard photos={photos} act={act} />
+      <ProofCard act={act} />
 
       <form className={cardCls} onSubmit={(e) => { e.preventDefault(); void act(async () => {
         const product = products.find((p) => p.id === saleForm.productId)

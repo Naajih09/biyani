@@ -116,6 +116,28 @@ npm run seed:demo      # optional labelled demo data
 | `VITE_SUPABASE_ANON_KEY` | publishable/anon key (browser-safe) |
 | `APP_ORIGIN` | deployed origin, e.g. `https://biyani.vercel.app` |
 
+## Phase 3 — proof pack, credit readiness, pricing (2026-12-23)
+
+- **Proof pack:** dated, immutable snapshot of the seller's own records
+  (sales/profit history, invoice payment record, stock value, day closes)
+  at a shareable public token page `/p/:token` with print/PDF view. Seller
+  creates, shares on WhatsApp (`wa.me` tap-to-send), copies, or revokes —
+  revoking kills the link immediately. Designed to feed a Verifi claim or
+  NaajihBiz pitch as supporting evidence; figures are seller-recorded and
+  labelled as such.
+- **Credit-readiness indicator:** transparent 0–100 gauge from own records
+  only — months active, sales consistency (last 8 weeks), collection rate,
+  records completeness — each factor explained. Explicitly **not** a lender
+  decision or bureau score.
+- **Pricing advisor:** cost + target margin + %/fixed fees → suggested price
+  (rounded up to nearest ₦10) with profit-per-unit; flags low-margin,
+  at-loss, missing-cost/price products with a suggested price.
+- **Daily summary:** today's sales/collected/expenses/profit/owed as a
+  WhatsApp-ready message. No WhatsApp Business API yet (tap-to-send).
+- Migration `supabase/migrations/20261223000004_biyani_phase3.sql`
+  (`seller_proof_packs`, RLS on); `server/db.ts` also creates it on startup,
+  so deploy alone applies it. Still 1 serverless function.
+
 ## Go-live steps remaining
 
 1. Create GitHub repo (e.g. `Naajih09/biyani`) and push this folder.

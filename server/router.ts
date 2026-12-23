@@ -10,6 +10,7 @@ import { checkAlert } from '../shared/alert.js'
 import { draftInvoiceFromNote } from './ai.js'
 import { answerQuestion, ASK_SUGGESTIONS } from '../shared/ask-books.js'
 import { classifyWithLlmFallback, extractReceipt } from './phase2-ai.js'
+import { dailySummaryMessage, proofShareMessage, suggestPrice, waShareLink } from '../shared/proof.js'
 
 /**
  * Framework-agnostic API router. Vercel functions (api/*.ts) and the Vite dev
@@ -212,6 +213,14 @@ async function route(
       status: 200,
       body: { ...publicView(inv, await repo.getProfile(db, inv.ownerId)), stamped: 'PAID IN FULL' },
     }
+  }
+
+  const publicProof = path.match(/^\/api\/public\/proof\/([^/]+)$/)
+  if (method === 'GET' && publicProof) {
+    const db = await getDb()
+    const pack = await repo.getProofPackByToken(db, decodeURIComponent(publicProof[1]))
+    if (!pack) throw new HttpError(404, 'Proof pack not found or sharing was turned off')
+    return { status: 200, body: pack }
   }
 
   // Everything below requires a signed-in seller.
@@ -502,6 +511,60 @@ async function route(
       throw new HttpError(404, 'Receipt photo not found')
     return { status: 200, body: { ok: true } }
   }
+
+  // ---- Phase 3: proof pack, credit-readiness, pricing, WhatsApp share ----
+  if (method === 'GET' && path === '/api/proof') {
+    const [preview, packs, dash] = await Promise.all([
+      repo.proofPreview(db, user.id), repo.listProofPacks(db, user.id),
+      repo.booksSummary(db, user.id),
+    ])
+    const dailyMessage = dailySummaryMessage({
+      businessName: profile!.businessName, date: repo.today(),
+      salesKobo: dash.today.salesKobo, collectedKobo: dash.today.collectedKobo,
+      expensesKobo: dash.today.expensesKobo, netProfitKobo: dash.today.netProfitKobo,
+      saleCount: dash.today.saleCount,
+      outstandingKobo: preview.snapshot.totals.outstandingKobo,
+    })
+    return { status: 200, body: {
+      ...preview,
+      packs: packs.map((pk) => ({ ...pk, link: `${origin}/p/${pk.token}`,
+        whatsappShare: waShareLink(proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt)),
+        message: proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt) })),
+      dailySummary: { message: dailyMessage, whatsappShare: waShareLink(dailyMessage) },
+    } }
+  }
+  if (method === 'POST' && path === '/api/proof-packs') {
+    const input = z.object({ title: z.string().trim().max(120).optional().nullable() }).parse(body ?? {})
+    const pack = await repo.createProofPack(db, user.id, input.title ?? null)
+    const link = `${origin}/p/${pack.token}`
+    const message = proofShareMessage(profile!.businessName, link, pack.snapshot.generatedAt)
+    return { status: 201, body: { pack: { ...pack, link, message, whatsappShare: waShareLink(message) } } }
+  }
+  const revokeMatch = path.match(/^\/api\/proof-packs\/([^/]+)\/revoke$/)
+  if (method === 'POST' && revokeMatch) {
+    if (!(await repo.revokeProofPack(db, user.id, revokeMatch[1])))
+      throw new HttpError(404, 'Proof pack not found')
+    return { status: 200, body: { ok: true } }
+  }
+  if (method === 'POST' && path === '/api/pricing/suggest') {
+    const input = z.object({
+      costNaira: z.number().nonnegative().max(1_000_000_000),
+      targetMarginPercent: z.number().min(0).max(94).default(25),
+      feePercent: z.number().min(0).max(94).default(0),
+      fixedFeesNaira: z.number().nonnegative().max(1_000_000_000).default(0),
+    }).parse(body)
+    try {
+      return { status: 200, body: { suggestion: suggestPrice({
+        costKobo: nairaToKobo(input.costNaira),
+        targetMarginPercent: input.targetMarginPercent,
+        feePercent: input.feePercent,
+        fixedFeesKobo: nairaToKobo(input.fixedFeesNaira),
+      }) } }
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message)
+    }
+  }
+
 
   throw new HttpError(404, 'Not found')
 }

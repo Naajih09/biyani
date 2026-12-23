@@ -115,6 +115,33 @@ export interface PublicInvoice {
   stamped?: string
 }
 
+export interface CreditFactor { key: string; label: string; points: number; maxPoints: number; explanation: string }
+export interface CreditReadiness { score: number; band: string; bandLabel: string; factors: CreditFactor[]; disclaimer: string }
+export interface ProofSnapshot {
+  businessName: string; generatedAt: string; firstRecordDate: string | null; monthsActive: number
+  totals: { salesKobo: number; collectedKobo: number; outstandingKobo: number; costKobo: number;
+    expensesKobo: number; netProfitKobo: number; saleCount: number; expenseCount: number }
+  monthly: { month: string; salesKobo: number; collectedKobo: number; expensesKobo: number; netProfitKobo: number; saleCount: number }[]
+  debtors: { invoiceCount: number; paidInvoiceCount: number; partPaidCount: number; invoicedKobo: number;
+    invoiceCollectedKobo: number; invoiceOutstandingKobo: number; collectionRatePercent: number | null }
+  stock: { productCount: number; stockValueKobo: number; lowStockCount: number }
+  dayCloses: { count: number; balancedCount: number }
+  credit: CreditReadiness; note: string
+}
+export interface ProofPackMeta {
+  id: string; token: string; title: string | null; viewCount: number
+  revokedAt: string | null; createdAt: string; generatedAt: string
+  link: string; message: string; whatsappShare: string
+}
+export interface ProductMargin {
+  productId: string | null; name: string; unit: string; costKobo: number; sellKobo: number
+  marginPercent: number | null; profitPerUnitKobo: number; flag: string; suggestedPriceKobo: number | null
+}
+export interface PriceSuggestion {
+  suggestedPriceKobo: number; exactPriceKobo: number; profitPerUnitKobo: number
+  actualMarginPercent: number; explanation: string
+}
+
 let accessToken: string | null = null
 export function setAccessToken(token: string | null) {
   accessToken = token
@@ -192,6 +219,17 @@ export const api = {
     request<{ photo: ReceiptPhotoMeta & { dataUrl: string } }>(`/api/receipts/${id}`),
   deleteReceiptPhoto: (id: string) =>
     request<{ ok: boolean }>(`/api/receipts/${id}`, { method: 'DELETE' }),
+  proof: () => request<{ snapshot: ProofSnapshot; credit: CreditReadiness; margins: ProductMargin[];
+    packs: ProofPackMeta[]; dailySummary: { message: string; whatsappShare: string } }>('/api/proof'),
+  createProofPack: (title?: string) =>
+    request<{ pack: ProofPackMeta & { snapshot: ProofSnapshot } }>('/api/proof-packs',
+      { method: 'POST', body: JSON.stringify({ title: title || null }) }),
+  revokeProofPack: (id: string) =>
+    request<{ ok: boolean }>(`/api/proof-packs/${id}/revoke`, { method: 'POST', body: '{}' }),
+  suggestPrice: (input: Record<string, unknown>) =>
+    request<{ suggestion: PriceSuggestion }>('/api/pricing/suggest', { method: 'POST', body: JSON.stringify(input) }),
+  publicProof: (token: string) =>
+    request<{ title: string | null; createdAt: string; snapshot: ProofSnapshot }>(`/api/public/proof/${token}`),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }

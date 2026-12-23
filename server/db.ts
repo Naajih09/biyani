@@ -117,6 +117,14 @@ const TABLES = [
      "ocrEngine" TEXT NOT NULL DEFAULT 'manual',
      "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_receipt_photos_owner_idx ON seller_receipt_photos ("ownerId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_proof_packs (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
+     token TEXT NOT NULL UNIQUE, title TEXT,
+     snapshot TEXT NOT NULL,
+     "viewCount" INTEGER NOT NULL DEFAULT 0,
+     "revokedAt" TEXT, "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_proof_packs_owner_idx ON seller_proof_packs ("ownerId", "createdAt")`,
 ]
 
 async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {
