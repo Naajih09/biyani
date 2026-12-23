@@ -127,6 +127,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text, expectedNaira }),
     }),
+  aiInvoiceDraft: (text: string) =>
+    request<{ draft: import('../../shared/ai-invoice.js').InvoiceDraft }>('/api/ai/invoice-draft', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }

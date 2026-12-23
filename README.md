@@ -15,6 +15,17 @@ search still required before paid launch.
 
 ## Features
 
+- **AI invoice assistant** (added 2026-12-23, ForgeHacks build): type the sale
+  like you would say it — "Aisha bought 2 bags of rice 85k, paid 50k" in
+  English, Pidgin or Hausa — and Biyani drafts the invoice (customer, items,
+  quantities, unit prices, paid/balance) with a confidence score and
+  warnings. The seller reviews/edits before creating; nothing auto-sends.
+  Engine: a real LLM (Groq `llama-3.3-70b-versatile` or Gemini, JSON mode,
+  validated server-side) when `GROQ_API_KEY`/`GEMINI_API_KEY` is configured;
+  otherwise a local multilingual NLP extraction engine
+  (`shared/ai-invoice.ts`) runs and the UI labels which engine produced the
+  draft. No fake AI claims.
+
 - Seller onboarding: business name, WhatsApp number, bank details and/or own
   payment link, message language (EN/Pidgin/Hausa toggle in the header).
 - Create an invoice in <30s: customer, items, due date → public invoice page

@@ -525,6 +525,9 @@ function InvoiceDetail({
 }
 
 function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> }) {
+  const [aiText, setAiText] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiInfo, setAiInfo] = useState('')
   const [customerName, setCustomerName] = useState('')
   const [customerWhatsapp, setCustomerWhatsapp] = useState('')
   const [items, setItems] = useState([{ description: '', quantity: '1', unitPriceNaira: '' }])
@@ -561,9 +564,45 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
     }
   }
 
+  async function runAi() {
+    if (aiText.trim().length < 3) return
+    setAiBusy(true)
+    setError('')
+    try {
+      const { draft } = await api.aiInvoiceDraft(aiText)
+      if (draft.customerName) setCustomerName(draft.customerName)
+      if (draft.customerWhatsapp) setCustomerWhatsapp(draft.customerWhatsapp)
+      if (draft.items.length)
+        setItems(draft.items.map((i) => ({
+          description: i.description,
+          quantity: String(i.quantity),
+          unitPriceNaira: String(i.unitPriceNaira),
+        })))
+      const paid = draft.paidNaira ? ` Paid ${formatNaira(draft.paidNaira * 100)}, balance ${formatNaira((draft.balanceNaira ?? 0) * 100)} — record the payment after creating.` : ''
+      setAiInfo(
+        `Draft ready (${draft.engine === 'llm' ? 'AI model' : 'on-device language engine'}, ${Math.round(draft.confidence * 100)}% confident). Review and edit below before creating.${paid}` +
+          (draft.warnings.length ? ` Check: ${draft.warnings.join(' ')}` : ''),
+      )
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
   return (
     <form className={cardCls} onSubmit={submit}>
       <h2 className="text-xl font-extrabold">New invoice</h2>
+      <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+        <label className={labelCls} htmlFor="ai-note">AI invoice assistant — just type the sale</label>
+        <textarea id="ai-note" className={`${inputCls} min-h-20`} value={aiText}
+          onChange={(e) => setAiText(e.target.value)}
+          placeholder="Aisha bought 2 bags of rice 85k, paid 50k — English, Pidgin or Hausa" />
+        <button type="button" className={`${primaryBtn} mt-2 w-full`} disabled={aiBusy} onClick={runAi}>
+          {aiBusy ? 'Reading your note…' : 'Create draft from note'}
+        </button>
+        {aiInfo && <p className="mt-2 text-sm text-emerald-900" role="status">{aiInfo}</p>}
+      </div>
       <label className={`${labelCls} mt-4`} htmlFor="cust-name">Customer name</label>
       <input id="cust-name" className={inputCls} required value={customerName}
         onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. Aisha Bello" />

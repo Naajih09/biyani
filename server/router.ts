@@ -7,6 +7,7 @@ import {
 } from '../shared/money.js'
 import { invoiceMessage, receiptMessage, reminderMessage, type Lang } from '../shared/templates.js'
 import { checkAlert } from '../shared/alert.js'
+import { draftInvoiceFromNote } from './ai.js'
 
 /**
  * Framework-agnostic API router. Vercel functions (api/*.ts) and the Vite dev
@@ -302,6 +303,11 @@ async function route(
         input.expectedNaira !== undefined ? nairaToKobo(input.expectedNaira) : undefined,
       ),
     }
+  }
+
+  if (method === 'POST' && path === '/api/ai/invoice-draft') {
+    const input = z.object({ text: z.string().trim().min(3).max(2000) }).parse(body)
+    return { status: 200, body: { draft: await draftInvoiceFromNote(input.text) } }
   }
 
   throw new HttpError(404, 'Not found')
