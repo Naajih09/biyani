@@ -6,6 +6,7 @@ import LandingPage from './components/LandingPage.js'
 import AdminFeedback from './components/AdminFeedback.js'
 import AdminDashboard from './components/AdminDashboard.js'
 import SupportFab from './components/SupportFab.js'
+import InstallPrompt from './components/InstallPrompt.js'
 import VoiceInputButton from './components/VoiceInputButton.js'
 import { appendTranscript } from './lib/voice.js'
 import LegalPage from './components/LegalPages.js'
@@ -82,9 +83,9 @@ export default function App() {
     return <><PublicPage token={publicReceipt[1]} kind="receipt" /><SupportFab /></>
   if (publicProof)
     return <><PublicProofPage token={publicProof[1]} /><SupportFab /></>
-  if (path === '/app') return <><SellerApp /><SupportFab offset="app" /></>
+  if (path === '/app') return <><SellerApp /><InstallPrompt offset="app" /><SupportFab offset="app" /></>
   // Landing page is the front door; the seller app lives at /app.
-  return <><LandingPage /><SupportFab offset="landing" /></>
+  return <><LandingPage /><InstallPrompt offset="landing" /><SupportFab offset="landing" /></>
 }
 
 function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt' }) {

@@ -17,6 +17,22 @@ search still required before paid launch.
 
 ## Features
 
+- **Installable PWA (2026-12-23 night)**: free home-screen install, no
+  Play/App Store fees — `public/manifest.webmanifest` (start `/app`,
+  standalone, shortcuts), icons generated at build time by
+  `scripts/generate-icons.mjs` (pure Node PNG encoder, no binary assets
+  in repo: 192/512/maskable/apple-touch/favicon), service worker
+  `public/sw.js` (navigations network-first with cached-shell +
+  `/offline.html` fallback, hashed assets cache-first, icons/manifest
+  stale-while-revalidate; **`/api/*` and Supabase are network-only,
+  never cached**), install prompt (`src/components/InstallPrompt.tsx`:
+  native Android/Chrome dialog, iOS Share → Add to Home Screen steps,
+  14-day dismiss snooze, hidden when already installed) and an offline
+  pill. Honest limit: offline = app shell + offline page only; invoices
+  and books still need internet (no offline data sync yet). Store
+  listings (Play $25 one-time, Apple $99/yr) remain a later option via
+  a TWA/wrapper once revenue covers them.
+
 - **P0 trust pass (2026-12-23 night)**: legal pages `/terms`, `/privacy`
   (NDPA notice), `/refunds` (linked from landing footer + sign-in); data
   rights in Business → Your data — full export (`GET /api/account/export`,

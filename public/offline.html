@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#052e22" />
+    <title>Biyani — You're offline</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100dvh; display: grid; place-items: center;
+        padding: 1.25rem; background: #fafaf7; color: #101613;
+        font-family: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main { max-width: 24rem; text-align: center; }
+      .mark {
+        width: 4.5rem; height: 4.5rem; margin: 0 auto 1.25rem; border-radius: 1.25rem;
+        background: #052e22; color: #fafaf7; display: grid; place-items: center;
+        font-family: Georgia, serif; font-size: 2.4rem; font-weight: 700;
+      }
+      .mark span { color: #8fd8b8; }
+      h1 { font-family: Georgia, serif; font-weight: 600; font-size: 1.9rem; margin: 0 0 .6rem; }
+      p { color: #5a655e; line-height: 1.65; margin: 0 0 1.5rem; }
+      a {
+        display: inline-flex; align-items: center; min-height: 3rem; padding: .75rem 1.6rem;
+        border-radius: 999px; background: #0a7c5c; color: #fff; font-weight: 800;
+        text-decoration: none;
+      }
+      a:active { transform: scale(.97); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">B<span>.</span></div>
+      <h1>You're offline</h1>
+      <p>
+        Biyani needs internet to load your invoices and books — your records are
+        safe on the server. Reconnect and try again.
+      </p>
+      <a href="/app">Try again</a>
+    </main>
+  </body>
+</html>
