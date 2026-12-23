@@ -734,3 +734,46 @@ export async function getProofPackByToken(db: SqlDb, token: string) {
     snapshot: JSON.parse(row.snapshot) as ProofPackSnapshot,
   }
 }
+
+// ---- Feedback (public landing form + admin inbox) ----
+export interface FeedbackRow {
+  id: string; ownerId: string | null; name: string | null; email: string | null
+  rating: number | null; category: string; message: string; status: string
+  source: string; createdAt: string
+}
+export async function createFeedback(db: SqlDb, input: {
+  ownerId: string | null; name: string | null; email: string | null
+  rating: number | null; category: string; message: string
+  ipHash: string | null; messageHash: string
+}): Promise<FeedbackRow> {
+  const row: FeedbackRow = {
+    id: randomUUID(), ownerId: input.ownerId, name: input.name, email: input.email,
+    rating: input.rating, category: input.category, message: input.message,
+    status: 'new', source: 'landing', createdAt: now(),
+  }
+  await db.query(
+    `INSERT INTO seller_feedback (id,"ownerId",name,email,rating,category,message,status,source,"ipHash","messageHash","createdAt")
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [row.id, row.ownerId, row.name, row.email, row.rating, row.category, row.message,
+     row.status, row.source, input.ipHash, input.messageHash, row.createdAt])
+  return row
+}
+/** Spam guard counts: recent submissions from one IP hash / identical message. */
+export async function feedbackSpamCounts(db: SqlDb, ipHash: string | null, messageHash: string) {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const byIp = ipHash
+    ? await db.query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM seller_feedback WHERE "ipHash" = ? AND "createdAt" >= ?',
+        [ipHash, since])
+    : [{ n: 0 }]
+  const dup = await db.query<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM seller_feedback WHERE "messageHash" = ? AND "createdAt" >= ?',
+    [messageHash, since])
+  return { byIp: Number(byIp[0]?.n ?? 0), duplicate: Number(dup[0]?.n ?? 0) }
+}
+export async function listFeedback(db: SqlDb, limit = 100): Promise<FeedbackRow[]> {
+  const rows = await db.query<FeedbackRow>(
+    `SELECT id,"ownerId",name,email,rating,category,message,status,source,"createdAt"
+     FROM seller_feedback ORDER BY "createdAt" DESC LIMIT ?`, [limit])
+  return rows.map((r) => ({ ...r, rating: r.rating == null ? null : Number(r.rating) }))
+}

@@ -2,6 +2,8 @@ import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { devAuthEnabled, supabase, supabaseConfigured, type Session } from './lib/supabase.js'
 import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale, type CreditReadiness, type PriceSuggestion, type ProductMargin, type ProofPackMeta, type ProofSnapshot } from './lib/api.js'
 import AuthScreen from './components/AuthScreen.js'
+import LandingPage from './components/LandingPage.js'
+import AdminFeedback from './components/AdminFeedback.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
 import { LANG_LABELS, type Lang } from '../shared/templates.js'
@@ -51,7 +53,10 @@ export default function App() {
   if (publicInvoice) return <PublicPage token={publicInvoice[1]} kind="invoice" />
   if (publicReceipt) return <PublicPage token={publicReceipt[1]} kind="receipt" />
   if (publicProof) return <PublicProofPage token={publicProof[1]} />
-  return <SellerApp />
+  if (path === '/admin/feedback') return <AdminFeedback />
+  if (path === '/app') return <SellerApp />
+  // Landing page is the front door; the seller app lives at /app.
+  return <LandingPage />
 }
 
 function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt' }) {

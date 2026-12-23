@@ -15,6 +15,17 @@ search still required before paid launch.
 
 ## Features
 
+- **Landing page + feedback** (added 2026-12-23): `/` is a premium animated
+  landing page (hero with live product mock, features, how it works, pricing
+  Free / Pro ₦5,000 launching soon, FAQ) with a public feedback section
+  (`/#feedback`, also `/feedback`). Feedback (optional name, 1–5 rating,
+  category, message) is stored in `seller_feedback` with spam guards
+  (honeypot, fill-time, link cap, per-IP hourly cap, duplicate detection;
+  signed-in submissions are attributed). Admin inbox at `/admin/feedback`
+  (`GET /api/admin/feedback`), gated to `BIYANI_ADMIN_EMAILS`
+  (default: biznaajih@gmail.com, naajihibnsiraj@gmail.com). The seller app
+  lives at `/app`; public invoice/receipt/proof links are unchanged.
+
 - **AI invoice assistant** (added 2026-12-23, ForgeHacks build): type the sale
   like you would say it — "Aisha bought 2 bags of rice 85k, paid 50k" in
   English, Pidgin or Hausa — and Biyani drafts the invoice (customer, items,

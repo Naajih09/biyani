@@ -142,6 +142,12 @@ export interface PriceSuggestion {
   actualMarginPercent: number; explanation: string
 }
 
+export interface FeedbackItem {
+  id: string; ownerId: string | null; name: string | null; email: string | null
+  rating: number | null; category: string; message: string; status: string
+  source: string; createdAt: string
+}
+
 let accessToken: string | null = null
 export function setAccessToken(token: string | null) {
   accessToken = token
@@ -230,6 +236,13 @@ export const api = {
     request<{ suggestion: PriceSuggestion }>('/api/pricing/suggest', { method: 'POST', body: JSON.stringify(input) }),
   publicProof: (token: string) =>
     request<{ title: string | null; createdAt: string; snapshot: ProofSnapshot }>(`/api/public/proof/${token}`),
+  submitFeedback: (input: {
+    name: string | null; rating: number | null; category: string
+    message: string; website: string; startedAt: number
+  }) => request<{ ok: boolean }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) }),
+  adminFeedback: () =>
+    request<{ feedback: FeedbackItem[]; summary: { total: number; averageRating: number | null } }>(
+      '/api/admin/feedback'),
   publicInvoice: (token: string) => request<PublicInvoice>(`/api/public/invoices/${token}`),
   publicReceipt: (token: string) => request<PublicInvoice>(`/api/public/receipts/${token}`),
 }

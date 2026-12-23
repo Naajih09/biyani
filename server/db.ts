@@ -125,6 +125,15 @@ const TABLES = [
      "viewCount" INTEGER NOT NULL DEFAULT 0,
      "revokedAt" TEXT, "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_proof_packs_owner_idx ON seller_proof_packs ("ownerId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_feedback (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT REFERENCES seller_users(id) ON DELETE SET NULL,
+     name TEXT, email TEXT, rating INTEGER, category TEXT NOT NULL DEFAULT 'general',
+     message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+     source TEXT NOT NULL DEFAULT 'landing',
+     "ipHash" TEXT, "messageHash" TEXT, "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_feedback_created_idx ON seller_feedback ("createdAt")`,
+  `CREATE INDEX IF NOT EXISTS seller_feedback_ip_idx ON seller_feedback ("ipHash", "createdAt")`,
 ]
 
 async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {

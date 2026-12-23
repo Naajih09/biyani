@@ -35,7 +35,7 @@ export default function AuthScreen() {
       if (mode === 'magic') {
         const { error } = await supabase.auth.signInWithOtp({
           email: email.trim(),
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: `${window.location.origin}/app` },
         })
         if (error) throw error
         setNotice('Check your email — we sent you a sign-in link.')
@@ -44,7 +44,7 @@ export default function AuthScreen() {
           email: email.trim(),
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: `${window.location.origin}/app`,
             data: name.trim() ? { full_name: name.trim() } : undefined,
           },
         })
@@ -122,7 +122,7 @@ export default function AuthScreen() {
           <p className="mt-1 text-sm leading-relaxed text-slate-500">
             {mode === 'magic'
               ? 'No password needed — we email you a one-tap sign-in link.'
-              : 'Your businesses, claims and evidence stay private to your account.'}
+              : 'Your invoices, books and customer records stay private to your account.'}
           </p>
 
           {error && (
@@ -214,7 +214,10 @@ export default function AuthScreen() {
           )}
         </section>
 
-        <p className="mt-6 text-center text-xs leading-relaxed text-slate-400">
+        <p className="mt-6 text-center text-sm">
+          <a href="/" className="font-semibold text-emerald-700 underline">← Back to biyani home</a>
+        </p>
+        <p className="mt-3 text-center text-xs leading-relaxed text-slate-400">
           Your money goes straight to your own bank account or payment link.
           Biyani never holds your funds.
         </p>

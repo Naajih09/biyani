@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { getDb } from './db.js'
 import { getCurrentUser, HttpError } from './auth.js'
@@ -83,6 +84,24 @@ const expenseSchema = z.object({
   amountNaira: z.number().positive().max(1_000_000_000),
   method: z.enum(['transfer','cash','pos','payment_link','other']).default('cash'),
 })
+const feedbackSchema = z.object({
+  name: z.string().trim().max(80).optional().nullable(),
+  rating: z.number().int().min(1).max(5).optional().nullable(),
+  category: z.enum(['general', 'bug', 'feature', 'pricing', 'support']).default('general'),
+  message: z.string().trim().min(3).max(2000),
+  // Spam guards: honeypot (humans leave empty) + form-open timestamp.
+  website: z.string().max(200).optional().default(''),
+  startedAt: z.number().optional(),
+})
+
+/** Admin allowlist for the feedback inbox. Override with BIYANI_ADMIN_EMAILS. */
+export function isAdminEmail(email: string): boolean {
+  const list = (process.env.BIYANI_ADMIN_EMAILS ??
+    'biznaajih@gmail.com,naajihibnsiraj@gmail.com')
+    .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+  return list.includes(email.trim().toLowerCase())
+}
+
 const paymentSchema = z.object({
   amountNaira: z.number().positive().max(1_000_000_000),
   method: z.enum(['transfer', 'cash', 'pos', 'payment_link', 'other']).default('transfer'),
@@ -223,9 +242,68 @@ async function route(
     return { status: 200, body: pack }
   }
 
+  // Public feedback submission (landing page). Spam-guarded: honeypot,
+  // minimum fill time, link cap, per-IP hourly cap, duplicate detection.
+  if (method === 'POST' && path === '/api/feedback') {
+    const input = feedbackSchema.parse(body)
+    if (input.website) return { status: 201, body: { ok: true } } // bot: pretend success
+    if (input.startedAt && Date.now() - input.startedAt < 2000)
+      throw new HttpError(400, 'That was very fast — please take a moment and try again')
+    if ((input.message.match(/https?:\/\//gi) ?? []).length > 2)
+      throw new HttpError(400, 'Please remove extra links and try again')
+    const db = await getDb()
+    const fwd = headers['x-forwarded-for']
+    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim()
+    const ipHash = ip ? createHash('sha256').update(ip).digest('hex') : null
+    const messageHash = createHash('sha256')
+      .update(input.message.toLowerCase().replace(/\s+/g, ' ')).digest('hex')
+    const counts = await repo.feedbackSpamCounts(db, ipHash, messageHash)
+    if (counts.byIp >= 5)
+      throw new HttpError(429, 'Too many messages from this connection — please try again in an hour')
+    if (counts.duplicate >= 1)
+      throw new HttpError(409, 'We already received this exact message — thank you')
+    // Attribute to the signed-in seller when a valid token is present.
+    let ownerId: string | null = null
+    let email: string | null = null
+    if (headers['authorization'] || headers['Authorization']) {
+      try {
+        const u = await getCurrentUser(db, headers)
+        ownerId = u.id; email = u.email
+      } catch { /* public submission stays anonymous */ }
+    }
+    const saved = await repo.createFeedback(db, {
+      ownerId, email,
+      name: input.name?.trim() || null,
+      rating: input.rating ?? null,
+      category: input.category,
+      message: input.message,
+      ipHash, messageHash,
+    })
+    return { status: 201, body: { ok: true, id: saved.id } }
+  }
+
   // Everything below requires a signed-in seller.
   const db = await getDb()
   const user = await getCurrentUser(db, headers)
+
+  // Admin feedback inbox (allowlisted emails only; no profile required).
+  if (method === 'GET' && path === '/api/admin/feedback') {
+    if (!isAdminEmail(user.email)) throw new HttpError(403, 'Admin access required')
+    const feedback = await repo.listFeedback(db, 100)
+    const rated = feedback.filter((f) => f.rating != null)
+    return {
+      status: 200,
+      body: {
+        feedback,
+        summary: {
+          total: feedback.length,
+          averageRating: rated.length
+            ? Math.round((rated.reduce((a, f) => a + (f.rating ?? 0), 0) / rated.length) * 10) / 10
+            : null,
+        },
+      },
+    }
+  }
   const profile = await repo.getProfile(db, user.id)
 
   if (method === 'GET' && path === '/api/me')
