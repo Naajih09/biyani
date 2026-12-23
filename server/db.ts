@@ -37,7 +37,7 @@ const TABLES = [
      id TEXT PRIMARY KEY,
      "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
      "customerId" TEXT NOT NULL REFERENCES seller_customers(id) ON DELETE CASCADE,
-     number TEXT NOT NULL, "totalKobo" INTEGER NOT NULL,
+     number TEXT NOT NULL, "customerName" TEXT, "totalKobo" INTEGER NOT NULL,
      "dueDate" TEXT, note TEXT,
      "publicToken" TEXT NOT NULL UNIQUE, "receiptToken" TEXT NOT NULL UNIQUE,
      "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
@@ -136,6 +136,24 @@ const TABLES = [
   `CREATE INDEX IF NOT EXISTS seller_feedback_ip_idx ON seller_feedback ("ipHash", "createdAt")`,
 ]
 
+/** Additive migrations for existing DBs + repair backfill.
+ *  Invoice customerName is a snapshot taken at creation: customers are keyed
+ *  by WhatsApp number, so a later invoice on the same number under another
+ *  name must not rename earlier invoices. Backfill recovers the original
+ *  name from the linked ledger sale (stored correctly at creation), else
+ *  the current customer name. */
+const MIGRATIONS = [
+  `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "customerName" TEXT`,
+  `UPDATE seller_invoices SET "customerName" = (
+     SELECT s."customerName" FROM seller_sales s
+     WHERE s."invoiceId" = seller_invoices.id AND s."customerName" IS NOT NULL
+     ORDER BY s."createdAt" ASC LIMIT 1)
+   WHERE "customerName" IS NULL`,
+  `UPDATE seller_invoices SET "customerName" = (
+     SELECT c.name FROM seller_customers c WHERE c.id = seller_invoices."customerId")
+   WHERE "customerName" IS NULL`,
+]
+
 async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {
   const { DatabaseSync } = await import('node:sqlite')
   let path = '.data/biyani.db'
@@ -149,6 +167,9 @@ async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   for (const sql of TABLES) db.exec(sql.replaceAll('DOUBLE PRECISION', 'REAL'))
+  for (const sql of MIGRATIONS) {
+    try { db.exec(sql.replace('ADD COLUMN IF NOT EXISTS', 'ADD COLUMN')) } catch { /* column exists */ }
+  }
   return {
     dialect: 'sqlite',
     async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -196,6 +217,7 @@ async function createPostgresDb(rawUrl: string): Promise<SqlDb> {
     max: 5,
   })
   for (const sql of TABLES) await pool.query(sql)
+  for (const sql of MIGRATIONS) await pool.query(sql)
   return {
     dialect: 'postgres',
     async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {

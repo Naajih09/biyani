@@ -35,6 +35,7 @@ export interface InvoiceRow {
   id: string
   ownerId: string
   customerId: string
+  customerName: string | null
   number: string
   totalKobo: number
   dueDate: string | null
@@ -168,15 +169,9 @@ export async function upsertCustomer(
     'SELECT * FROM seller_customers WHERE "ownerId" = ? AND whatsapp = ?',
     [ownerId, whatsapp],
   )
-  if (rows[0]) {
-    if (rows[0].name !== name) {
-      await db.query('UPDATE seller_customers SET name = ?, "updatedAt" = ? WHERE id = ?', [
-        name, now(), rows[0].id,
-      ])
-      return { ...rows[0], name }
-    }
-    return rows[0]
-  }
+  // Never rename an existing customer: the same WhatsApp number may be
+  // shared/reused under another name; each invoice snapshots its own name.
+  if (rows[0]) return rows[0]
   const row: CustomerRow = { id: randomUUID(), ownerId, name, whatsapp }
   await db.query(
     'INSERT INTO seller_customers (id, "ownerId", name, whatsapp, "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
@@ -205,6 +200,7 @@ export async function createInvoice(
   ownerId: string,
   input: {
     customerId: string
+    customerName: string
     items: { description: string; quantity: number; unitPriceKobo: number; lineTotalKobo: number }[]
     totalKobo: number
     dueDate: string | null
@@ -215,6 +211,7 @@ export async function createInvoice(
     id: randomUUID(),
     ownerId,
     customerId: input.customerId,
+    customerName: input.customerName,
     number: await nextInvoiceNumber(db, ownerId),
     totalKobo: input.totalKobo,
     dueDate: input.dueDate,
@@ -225,11 +222,11 @@ export async function createInvoice(
     updatedAt: now(),
   }
   await db.query(
-    `INSERT INTO seller_invoices (id, "ownerId", "customerId", number, "totalKobo", "dueDate",
+    `INSERT INTO seller_invoices (id, "ownerId", "customerId", "customerName", number, "totalKobo", "dueDate",
      note, "publicToken", "receiptToken", "createdAt", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      row.id, ownerId, row.customerId, row.number, row.totalKobo, row.dueDate, row.note,
+      row.id, ownerId, row.customerId, row.customerName, row.number, row.totalKobo, row.dueDate, row.note,
       row.publicToken, row.receiptToken, row.createdAt, row.updatedAt,
     ],
   )
@@ -258,7 +255,7 @@ async function detail(db: SqlDb, invoice: InvoiceRow): Promise<InvoiceDetail> {
     invoice.dueDate,
     today(),
   )
-  return { ...invoice, totalKobo: Number(invoice.totalKobo), customer: customers[0], items, payments, math }
+  return { ...invoice, totalKobo: Number(invoice.totalKobo), customer: { ...customers[0], name: invoice.customerName ?? customers[0]?.name }, items, payments, math }
 }
 
 export async function listInvoices(db: SqlDb, ownerId: string): Promise<InvoiceDetail[]> {

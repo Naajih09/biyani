@@ -368,6 +368,7 @@ async function route(
     const customer = await repo.upsertCustomer(db, user.id, input.customerName, customerWhatsapp)
     const created = await repo.createInvoice(db, user.id, {
       customerId: customer.id,
+      customerName: input.customerName,
       items,
       totalKobo,
       dueDate: input.dueDate ?? null,
