@@ -1,18 +1,21 @@
 import { formatNaira } from './money.js'
 
 /**
- * Customer-facing WhatsApp messages in English, Nigerian Pidgin and Hausa —
- * Biyani's wedge. Polite, short, one clear ask, always with the link.
- * Hausa/Pidgin wording is plain market language; native-speaker review is on
- * the roadmap before paid launch (see README).
+ * Customer-facing WhatsApp messages in English, Nigerian Pidgin, Hausa,
+ * Yoruba and Igbo — Biyani's wedge. Polite, short, one clear ask, always
+ * with the link. Wording is plain market language (tone marks omitted, as
+ * sellers type); native-speaker review of ALL non-English strings is
+ * required before paid launch (see README).
  */
 
-export type Lang = 'en' | 'pcm' | 'ha'
+export type Lang = 'en' | 'pcm' | 'ha' | 'yo' | 'ig'
 
 export const LANG_LABELS: Record<Lang, string> = {
   en: 'English',
   pcm: 'Pidgin',
   ha: 'Hausa',
+  yo: 'Yoruba',
+  ig: 'Igbo',
 }
 
 export interface MessageContext {
@@ -27,6 +30,8 @@ export interface MessageContext {
 
 function due(ctx: MessageContext, lang: Lang): string {
   if (!ctx.dueDate) return ''
+  if (lang === 'yo') return ` Ojo isanwo: ${ctx.dueDate}.`
+  if (lang === 'ig') return ` Ubochi ugwo: ${ctx.dueDate}.`
   if (lang === 'ha') return ` Ranar biya: ${ctx.dueDate}.`
   if (lang === 'pcm') return ` Make you pay before ${ctx.dueDate}.`
   return ` Due ${ctx.dueDate}.`
@@ -34,6 +39,10 @@ function due(ctx: MessageContext, lang: Lang): string {
 
 export function invoiceMessage(ctx: MessageContext, lang: Lang): string {
   const total = formatNaira(ctx.totalKobo)
+  if (lang === 'yo')
+    return `E ku ojo ${ctx.customerName}, eyi ni iwe owo yin lati ${ctx.businessName}: ${ctx.invoiceNumber}, apapo ${total}.${due(ctx, lang)} E wo ki e san nibi: ${ctx.link} E seun!`
+  if (lang === 'ig')
+    return `Ndewo ${ctx.customerName}, nke a bu akwukwo ugwo gi site na ${ctx.businessName}: ${ctx.invoiceNumber}, ngukota ${total}.${due(ctx, lang)} Lee ma kwuo ebe a: ${ctx.link} Daalu!`
   if (lang === 'ha')
     return `Sannu ${ctx.customerName}, ga rasitin sayayyarka daga ${ctx.businessName}: ${ctx.invoiceNumber}, jimilla ${total}.${due(ctx, lang)} Duba ka biya a nan: ${ctx.link} Na gode!`
   if (lang === 'pcm')
@@ -43,6 +52,10 @@ export function invoiceMessage(ctx: MessageContext, lang: Lang): string {
 
 export function reminderMessage(ctx: MessageContext, lang: Lang): string {
   const balance = formatNaira(ctx.balanceKobo)
+  if (lang === 'yo')
+    return `E ku ojo ${ctx.customerName}, iranleti kekere lati ${ctx.businessName}: owo to ku lori ${ctx.invoiceNumber} je ${balance}.${due(ctx, lang)} E le san nibi: ${ctx.link} Ti e ba ti san tele, e foju fo eyi. E seun!`
+  if (lang === 'ig')
+    return `Ndewo ${ctx.customerName}, obere ncheta site na ${ctx.businessName}: ego foduru na ${ctx.invoiceNumber} bu ${balance}.${due(ctx, lang)} I nwere ike ikwu ebe a: ${ctx.link} O buru na i kwuru ugwo na mbu, leghara nke a anya. Daalu!`
   if (lang === 'ha')
     return `Sannu ${ctx.customerName}, tunatarwa ce daga ${ctx.businessName}: sauran kudin ${ctx.invoiceNumber} shi ne ${balance}.${due(ctx, lang)} Za ka iya biya a nan: ${ctx.link} Idan ka riga ka biya, ka yi watsi da wannan. Na gode!`
   if (lang === 'pcm')
@@ -52,6 +65,10 @@ export function reminderMessage(ctx: MessageContext, lang: Lang): string {
 
 export function receiptMessage(ctx: MessageContext, lang: Lang): string {
   const total = formatNaira(ctx.totalKobo)
+  if (lang === 'yo')
+    return `E ku ojo ${ctx.customerName}, a ti gba isanwo pipe fun ${ctx.invoiceNumber} (${total}). Risiti yin niyi: ${ctx.link} E seun fun rira lati ${ctx.businessName}!`
+  if (lang === 'ig')
+    return `Ndewo ${ctx.customerName}, anyi anatala ugwo zuru ezu maka ${ctx.invoiceNumber} (${total}). Risiti gi bu nke a: ${ctx.link} Daalu maka izuta ahia na ${ctx.businessName}!`
   if (lang === 'ha')
     return `Sannu ${ctx.customerName}, mun karbi cikakken kudin ${ctx.invoiceNumber} (${total}). Ga rasitinka: ${ctx.link} Na gode da sayayya a ${ctx.businessName}!`
   if (lang === 'pcm')

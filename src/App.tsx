@@ -36,6 +36,20 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     sendWhatsapp: 'Aika ta WhatsApp', remind: 'Tunatar', receipt: 'Aika rasiti',
     recordPayment: 'Rubuta biya', balance: 'Sauran', paid: 'An biya', books: 'Littafin kudi', todaySales: 'Sayarwa yau', todayProfit: 'Riba yau', expenses: 'Kudin da ya fita', lowStock: 'Kaya ya kare', debtors: 'Masu bin ka bashi',
   },
+  yo: {
+    home: 'Ile', invoices: 'Iwe owo', newInvoice: 'Iwe owo tuntun', check: 'Ye alert wo',
+    business: 'Isowo', outstanding: 'Owo to ku', paidMonth: 'Ti a san losu yii',
+    overdue: 'O ti pe ju', dueSoon: 'Ti o nilo akiyesi', empty: 'Ko si iwe owo sibe. Da akoko re sile — ko to iseju aaya 30.',
+    sendWhatsapp: 'Fi ranse lori WhatsApp', remind: 'Ran leti', receipt: 'Fi risiti ranse',
+    recordPayment: 'Ko isanwo sile', balance: 'Owo to ku', paid: 'Ti a san', books: 'Iwe akosile', todaySales: 'Tita oni', todayProfit: 'Ere oni', expenses: 'Inawo', lowStock: 'Oja n din ku', debtors: 'Awon ti o je o lowo',
+  },
+  ig: {
+    home: 'Ulo', invoices: 'Akwukwo ugwo', newInvoice: 'Akwukwo ugwo ohuru', check: 'Lelee alert',
+    business: 'Azumahia', outstanding: 'Ego foduru', paidMonth: "A kwuru n'onwa a",
+    overdue: 'O gafela oge', dueSoon: 'Nke choro nlebara anya', empty: 'Onweghi akwukwo ugwo ugbu a. Mepụta nke mbu — o naghi ewe sekọnd 30.',
+    sendWhatsapp: 'Zipu na WhatsApp', remind: 'Chetara', receipt: 'Zipu risiti',
+    recordPayment: 'Dee ugwo', balance: 'Ego foduru', paid: 'A kwuru', books: 'Akwukwo ego', todaySales: 'Ire ahia taa', todayProfit: 'Uru taa', expenses: 'Mmefu', lowStock: 'Ngwa ahia na-ebelata', debtors: 'Ndi ji gi ugwo',
+  },
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -622,7 +636,7 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
         <label className={labelCls} htmlFor="ai-note">AI invoice assistant — just type the sale</label>
         <textarea id="ai-note" className={`${inputCls} min-h-20`} value={aiText}
           onChange={(e) => setAiText(e.target.value)}
-          placeholder="Aisha bought 2 bags of rice 85k, paid 50k — English, Pidgin or Hausa" />
+          placeholder="Aisha bought 2 bags of rice 85k, paid 50k — English, Pidgin, Hausa, Yoruba or Igbo" />
         <button type="button" className={`${primaryBtn} mt-2 w-full`} disabled={aiBusy} onClick={runAi}>
           {aiBusy ? 'Reading your note…' : 'Create draft from note'}
         </button>
@@ -1088,7 +1102,7 @@ function AskBooks() {
   return (
     <section className={cardCls}>
       <h3 className="font-bold">Ask your books</h3>
-      <p className="mt-1 text-sm text-slate-600">English, Pidgin or Hausa. Answers come only from your own records — no invented numbers.</p>
+      <p className="mt-1 text-sm text-slate-600">English, Pidgin, Hausa, Yoruba or Igbo. Answers come only from your own records — no invented numbers.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {suggestions.map((s) => (
           <button key={s} type="button" className="min-h-11 rounded-full bg-emerald-50 px-3 text-sm font-semibold text-emerald-800"
@@ -1376,7 +1390,7 @@ function Books({ t, onChanged }: { t: Record<string, string>; onChanged: () => P
           (lowStock.length ? ` Low stock: ${lowStock.map((p) => p.name).join(', ')}.` : '')
       }) }}>
         <h3 className="font-bold">Record a sale</h3>
-        <label className={`${labelCls} mt-3`} htmlFor="quick-sale">Quick text — English, Pidgin or Hausa</label>
+        <label className={`${labelCls} mt-3`} htmlFor="quick-sale">Quick text — English, Pidgin, Hausa, Yoruba or Igbo</label>
         <textarea id="quick-sale" className={`${inputCls} min-h-16`} value={quickText}
           onChange={(e) => setQuickText(e.target.value)} placeholder="Sold 3 bags of rice 85k, paid 50k" />
         <button type="button" className={`${ghostBtn} mt-2 w-full`} onClick={quickDraft}>Fill form from text</button>

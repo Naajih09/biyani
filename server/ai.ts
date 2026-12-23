@@ -8,8 +8,8 @@ import { normaliseDraft, parseInvoiceNote, type InvoiceDraft } from '../shared/a
  * runs. The response always says which engine produced the draft.
  */
 
-const PROMPT = `You extract invoice data from a Nigerian seller's sale note (English, Nigerian Pidgin or Hausa).
-Return ONLY JSON: {"customerName":string|null,"customerWhatsapp":string|null,"items":[{"description":string,"quantity":number,"unitPriceNaira":number}],"paidNaira":number|null,"language":"en"|"pcm"|"ha","warnings":[string]}
+const PROMPT = `You extract invoice data from a Nigerian seller's sale note (English, Nigerian Pidgin, Hausa, Yoruba or Igbo).
+Return ONLY JSON: {"customerName":string|null,"customerWhatsapp":string|null,"items":[{"description":string,"quantity":number,"unitPriceNaira":number}],"paidNaira":number|null,"language":"en"|"pcm"|"ha"|"yo"|"ig","warnings":[string]}
 Rules: amounts like 85k = 85000, 1.5m = 1500000. If a price is the total for a quantity >1, divide to unit price and add a warning. paidNaira is money already paid/deposit, not the total. Never invent a name, phone or price that is not in the note.`
 
 async function llmDraft(text: string): Promise<InvoiceDraft | null> {

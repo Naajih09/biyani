@@ -11,7 +11,7 @@ import { api } from '../lib/api.js'
 const FEATURES = [
   {
     n: '01', title: 'AI invoice assistant',
-    body: 'Type the sale like you say it — “Aisha bought 2 bags of rice 85k, paid 50k” — in English, Pidgin or Hausa. Biyani drafts the invoice with a confidence score. You review, edit, send on WhatsApp.',
+    body: 'Type the sale like you say it — “Aisha bought 2 bags of rice 85k, paid 50k” — in English, Pidgin, Hausa, Yoruba or Igbo. Biyani drafts the invoice with a confidence score. You review, edit, send on WhatsApp.',
     points: ['Customer, items, prices and balance extracted', 'Warnings instead of silent guessing', 'Nothing is auto-sent'],
   },
   {
@@ -33,14 +33,14 @@ const FEATURES = [
 
 const STEPS = [
   { n: '1', title: 'Create your account', body: 'Sign up, add your business name, WhatsApp number and your own bank details or payment link. Under two minutes.' },
-  { n: '2', title: 'Type the sale', body: 'One sentence in English, Pidgin or Hausa becomes a reviewable invoice draft. Confirm it, send it on WhatsApp.' },
+  { n: '2', title: 'Type the sale', body: 'One sentence in English, Pidgin, Hausa, Yoruba or Igbo becomes a reviewable invoice draft. Confirm it, send it on WhatsApp.' },
   { n: '3', title: 'Get paid, stay in control', body: 'Customers pay you directly. Track part payments, send polite reminders, stamp PAID IN FULL receipts, close the day.' },
 ]
 
 const FAQS = [
   { q: 'Does Biyani hold my money?', a: 'No. Customers pay your own bank account or your own Paystack/Flutterwave link. Biyani never touches or escrows your funds.' },
   { q: 'Do I need WhatsApp Business API?', a: 'No. Biyani works with tap-to-send WhatsApp links today, so your personal number stays yours. A dedicated business line is on the roadmap.' },
-  { q: 'Which languages does it speak?', a: 'English, Nigerian Pidgin and Hausa — in the interface, the AI invoice assistant, reminders and ask-your-books.' },
+  { q: 'Which languages does it speak?', a: 'English, Nigerian Pidgin, Hausa, Yoruba and Igbo — in the interface, the AI invoice assistant, reminders and ask-your-books.' },
   { q: 'What does it cost?', a: 'The core is free. Pro (₦5,000/month) is launching soon with proof packs, advanced books and priority support. No card needed to start.' },
   { q: 'Is my business data private?', a: 'Yes. Your records are private to your account, public invoice links use unguessable tokens, and proof packs can be revoked instantly.' },
 ]
@@ -212,8 +212,35 @@ function FeedbackForm() {
   )
 }
 
+type LandingLang = 'en' | 'yo' | 'ig'
+const HERO: Record<LandingLang, { eyebrow: string; headline: string; headlineTail: string; sub: string; cta: string; cta2: string; languages: string }> = {
+  en: {
+    eyebrow: 'For WhatsApp sellers · English · Pidgin · Hausa · Yoruba · Igbo',
+    headline: 'Type the sale like you say it.', headlineTail: 'does the paperwork.',
+    sub: 'Invoices, part payments, stamped receipts, daily books, inventory and proof packs — built for Nigerian sellers who run their business on WhatsApp. Your money goes straight to your own bank. Biyani never holds it.',
+    cta: 'Create free account', cta2: 'Tell us what you need', languages: 'languages',
+  },
+  yo: {
+    eyebrow: 'Fun awon ti n ta lori WhatsApp · English · Pidgin · Hausa · Yoruba · Igbo',
+    headline: 'Ko tita re sile bi o se n so o.', headlineTail: 'yoo se ise iwe naa.',
+    sub: 'Iwe owo, isanwo die-die, risiti, iwe akosile ojoojumo, oja ati eri — fun awon onisowo Naijiria ti n lo WhatsApp. Owo re n lo si banki re taara. Biyani ko ni mu owo re.',
+    cta: 'Da akanti ofe sile', cta2: 'So fun wa ohun ti o nilo', languages: 'ede',
+  },
+  ig: {
+    eyebrow: 'Maka ndi na-ere ahia na WhatsApp · English · Pidgin · Hausa · Yoruba · Igbo',
+    headline: "Dee ire ahia gi otu i si ekwu ya.", headlineTail: 'ga-eme oru akwukwo ahu.',
+    sub: 'Akwukwo ugwo, ugwo nkeji, risiti, akwukwo ego kwa ubochi, ngwa ahia na ihe akaebe — maka ndi ahia Naijiria na-eji WhatsApp. Ego gi na-aga n\'ulo akụ gi ozugbo. Biyani anaghi ejide ego gi.',
+    cta: "Mepụta akaụntụ n'efu", cta2: 'Gwa anyi ihe i choro', languages: 'asusu',
+  },
+}
+
 export default function LandingPage() {
   const ref = useReveal()
+  const [landingLang, setLandingLang] = useState<LandingLang>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('biyani-landing-lang') : null
+    return saved === 'yo' || saved === 'ig' ? saved : 'en'
+  })
+  const hero = HERO[landingLang]
   return (
     <div ref={ref} className="landing">
       <header className="landing-header">
@@ -228,6 +255,13 @@ export default function LandingPage() {
           <a href="#feedback">Feedback</a>
         </nav>
         <div className="flex items-center gap-2">
+          <select aria-label="Language" value={landingLang}
+            className="min-h-11 rounded-full border border-[#d8dcd6] bg-transparent px-2 text-sm font-semibold"
+            onChange={(e) => { const v = e.target.value as LandingLang; setLandingLang(v); localStorage.setItem('biyani-landing-lang', v) }}>
+            <option value="en">English</option>
+            <option value="yo">Yoruba</option>
+            <option value="ig">Igbo</option>
+          </select>
           <a href="/app" className="min-h-11 content-center rounded-full px-3 font-semibold">Sign in</a>
           <a href="/app" className="min-h-11 content-center rounded-full bg-[#0a7c5c] px-4 font-bold text-white transition hover:bg-[#075e45] active:scale-95">
             Start free
@@ -238,21 +272,17 @@ export default function LandingPage() {
       <main>
         <section className="hero">
           <div className="hero-copy">
-            <p className="hero-eyebrow reveal">For WhatsApp sellers · English · Pidgin · Hausa</p>
+            <p className="hero-eyebrow reveal">{hero.eyebrow}</p>
             <h1 className="reveal">
-              Type the sale like you say it. <em>Biyani</em> does the paperwork.
+              {hero.headline} <em>Biyani</em> {hero.headlineTail}
             </h1>
-            <p className="hero-sub reveal">
-              Invoices, part payments, stamped receipts, daily books, inventory and proof
-              packs — built for Nigerian sellers who run their business on WhatsApp.
-              Your money goes straight to your own bank. Biyani never holds it.
-            </p>
+            <p className="hero-sub reveal">{hero.sub}</p>
             <div className="hero-ctas reveal">
-              <a href="/app" className="hero-primary">Create free account</a>
-              <a href="#feedback" className="hero-secondary">Tell us what you need</a>
+              <a href="/app" className="hero-primary">{hero.cta}</a>
+              <a href="#feedback" className="hero-secondary">{hero.cta2}</a>
             </div>
             <dl className="hero-stats reveal">
-              <div><dt>3</dt><dd>languages</dd></div>
+              <div><dt>5</dt><dd>{hero.languages}</dd></div>
               <div><dt>30s</dt><dd>to first invoice</dd></div>
               <div><dt>₦0</dt><dd>to start</dd></div>
               <div><dt>1 tap</dt><dd>WhatsApp send</dd></div>
@@ -313,7 +343,7 @@ export default function LandingPage() {
               <ul>
                 <li>AI invoice assistant</li>
                 <li>Invoices, part payments, stamped receipts</li>
-                <li>Polite debt reminders in 3 languages</li>
+                <li>Polite debt reminders in 5 languages</li>
                 <li>Sales, expenses and daily profit</li>
                 <li>Inventory with low-stock alerts</li>
                 <li>Fake-alert checker</li>
@@ -361,7 +391,7 @@ export default function LandingPage() {
               <h2 className="section-title">Built with sellers, not just for them.</h2>
               <p className="feedback-copy">
                 Biyani is young and moving fast. Tell us what is working, what broke,
-                and what your business needs next — in English, Pidgin or Hausa.
+                and what your business needs next — in English, Pidgin, Hausa, Yoruba or Igbo.
                 Every message is read.
               </p>
             </div>

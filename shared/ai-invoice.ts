@@ -4,7 +4,7 @@
  * Two engines, one contract:
  *  1. LLM engine (server/ai.ts) when GROQ_API_KEY or GEMINI_API_KEY is set.
  *  2. This local NLP parser — a genuine multilingual (English / Nigerian
- *     Pidgin / Hausa) information-extraction engine: amount normalisation
+ *     Pidgin / Hausa / Yoruba / Igbo) information-extraction engine: amount normalisation
  *     (₦85k, 1.5m, "eighty-five thousand"), quantity/unit detection,
  *     paid/deposit vs total disambiguation, customer-name extraction and
  *     per-field confidence with human-readable warnings.
@@ -26,7 +26,7 @@ export interface InvoiceDraft {
   totalNaira: number
   paidNaira: number | null
   balanceNaira: number | null
-  language: 'en' | 'pcm' | 'ha'
+  language: 'en' | 'pcm' | 'ha' | 'yo' | 'ig'
   confidence: number // 0..1 overall
   warnings: string[]
   engine: 'llm' | 'local-nlp'
@@ -42,6 +42,13 @@ const WORD_NUMBERS: Record<string, number> = {
   daya: 1, biyu: 2, uku: 3, hudu: 4, biyar: 5, shida: 6, bakwai: 7,
   takwas: 8, tara: 9, goma: 10, ashirin: 20, talatin: 30, "arba'in": 40,
   hamsin: 50, sittin: 60, "saba'in": 70, tamanin: 80, "casa'in": 90, dari: 100,
+  // Yoruba (tone marks omitted, as typed)
+  okan: 1, meji: 2, meta: 3, merin: 4, marun: 5, mefa: 6, meje: 7, mejo: 8,
+  mesan: 9, mewa: 10, ogun: 20, ogbon: 30, ogoji: 40, aadota: 50, ogota: 60,
+  aadarin: 70, ogorin: 80, aadonrun: 90, ogorun: 100,
+  // Igbo
+  otu: 1, abuo: 2, ato: 3, ano: 4, ise: 5, isii: 6, asaa: 7, asato: 8,
+  itolu: 9, iri: 10,
 }
 
 const UNITS = [
@@ -49,14 +56,21 @@ const UNITS = [
   'kg', 'litres', 'liters', 'litre', 'liter', 'packs', 'pack', 'boxes', 'box',
   'bottles', 'bottle', 'yards', 'yard', 'dozen', 'sets', 'set', 'crates', 'crate',
   'buckets', 'bucket', 'tins', 'tin', 'rolls', 'roll', 'units', 'unit', 'items',
+  'apo', 'akpa', // Yoruba / Igbo: bag
 ]
 
 const PAID_MARKERS = [
   'paid', 'pay', 'deposit', 'deposited', 'transferred', 'sent', 'gave',
   'don pay', 'don send', 'ya biya', 'ta biya', 'an biya', 'biya',
+  // Yoruba: san = pay, ti san = has paid; Igbo: kwuru = paid, kwuo = pay
+  'ti san', 'o san', 'mo san', 'sanwo', 'kwuru', 'akwuru', 'kwuo', 'o kwuru',
 ]
-const BALANCE_MARKERS = ['balance', 'remaining', 'remain', 'owe', 'owes', 'saura', 'ragowa']
-const TOTAL_MARKERS = ['total', 'altogether', 'in total', 'duka', 'jimla']
+const BALANCE_MARKERS = [
+  'balance', 'remaining', 'remain', 'owe', 'owes', 'saura', 'ragowa',
+  'owo to ku', 'iyoku', 'gbese', // Yoruba: money remaining / debt
+  'ego foduru', 'foduru', 'ji ugwo', // Igbo: money remaining / owes
+]
+const TOTAL_MARKERS = ['total', 'altogether', 'in total', 'duka', 'jimla', 'apapo', 'lapapo', 'ngukota', 'nchikota']
 
 export function parseAmountToken(raw: string): number | null {
   const s = raw.toLowerCase().replace(/₦|ngn|naira/g, '').trim()
@@ -97,20 +111,26 @@ function findAmounts(text: string): AmountHit[] {
   return hits
 }
 
-function detectLanguage(text: string): 'en' | 'pcm' | 'ha' {
-  const t = ` ${text.toLowerCase()} `
+function detectLanguage(text: string): 'en' | 'pcm' | 'ha' | 'yo' | 'ig' {
+  const plain = text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const t = ` ${plain} `
   const ha = [' ya ', ' ta ', ' an ', 'biya', 'saya', 'buhu', 'kudi', 'saura', 'daya', 'biyu', 'uku']
   const pcm = [' don ', ' wey ', ' na ', ' abeg', ' buy ', ' collect', ' remaining money']
-  const haScore = ha.filter((w) => t.includes(w)).length
-  const pcmScore = pcm.filter((w) => t.includes(w)).length
-  if (haScore >= 2 && haScore >= pcmScore) return 'ha'
-  if (pcmScore >= 1) return 'pcm'
+  const yo = [' ti ra', ' o ra ', ' san', 'owo', 'apo', 'apapo', 'iyoku', 'meji', 'meta', 'e seun', 'gbese']
+  const ig = [' zuru', ' kwuru', 'ego', 'akpa', 'foduru', 'ugwo', 'abuo', 'ato', 'daalu', 'ndewo']
+  const score = (ws: string[]) => ws.filter((w) => t.includes(w)).length
+  const scores: ['ha' | 'pcm' | 'yo' | 'ig', number][] = [
+    ['ha', score(ha)], ['pcm', score(pcm)], ['yo', score(yo)], ['ig', score(ig)],
+  ]
+  scores.sort((a, b) => b[1] - a[1])
+  if (scores[0][1] >= 2) return scores[0][0]
+  if (scores[0][0] === 'pcm' && scores[0][1] >= 1) return 'pcm'
   return 'en'
 }
 
 function extractCustomer(text: string): { name: string | null; confidence: number } {
   const patterns = [
-    /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:bought|buy|ordered|took|collected|ya saya|ta saya|saya)\b/,
+    /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:bought|buy|ordered|took|collected|ya saya|ta saya|saya|ti ra|zuru|zutara)\b/,
     /(?:customer|client|name)[:\s]+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i,
     /\bfor\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\b/,
     /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)[:,-]/,
@@ -124,7 +144,7 @@ function extractCustomer(text: string): { name: string | null; confidence: numbe
 
 function cleanDescription(s: string): string {
   return s
-    .replace(/\b(bought|buy|ordered|took|collected|ya saya|ta saya|saya|for|at|each|per|total|paid|pay|deposit|balance|remaining|owe|owes)\b/gi, ' ')
+    .replace(/\b(bought|buy|ordered|took|collected|ya saya|ta saya|saya|ti ra|zuru|zutara|for|at|each|per|total|paid|pay|deposit|balance|remaining|owe|owes|ti san|o san|sanwo|kwuru|akwuru|kwuo|apapo|ngukota)\b/gi, ' ')
     .replace(/₦?\s*\d[\d,]*(?:\.\d+)?\s*(k|m|thousand|million)?\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, '')
@@ -162,7 +182,7 @@ export function parseInvoiceNote(input: string): InvoiceDraft {
 
   // Item segments: split on commas / "and" / "+" keeping qty+unit+price together.
   const segments = text
-    .split(/[,;+]|\band\b/i)
+    .split(/[,;+]|\band\b|\bati\b/i)
     .map((s) => s.trim())
     .filter((s) => s.length > 2 && !PAID_MARKERS.some((w) => s.toLowerCase().startsWith(w)))
 
@@ -259,7 +279,7 @@ export function normaliseDraft(raw: unknown): InvoiceDraft | null {
     customerWhatsapp: typeof r.customerWhatsapp === 'string' ? r.customerWhatsapp : null,
     items, totalNaira, paidNaira,
     balanceNaira: paidNaira !== null ? Math.max(0, totalNaira - paidNaira) : null,
-    language: r.language === 'pcm' || r.language === 'ha' ? r.language : 'en',
+    language: r.language === 'pcm' || r.language === 'ha' || r.language === 'yo' || r.language === 'ig' ? r.language : 'en',
     confidence: 0.9,
     warnings: Array.isArray(r.warnings) ? r.warnings.map(String).slice(0, 5) : [],
     engine: 'llm',

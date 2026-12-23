@@ -27,7 +27,7 @@ export interface ApiResult {
   body: unknown
 }
 
-const langSchema = z.enum(['en', 'pcm', 'ha'])
+const langSchema = z.enum(['en', 'pcm', 'ha', 'yo', 'ig'])
 
 const profileSchema = z.object({
   businessName: z.string().trim().min(2).max(120),

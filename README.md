@@ -2,7 +2,7 @@
 
 **Biya ni** (Hausa: "pay me"). Invoices, part payments, stamped receipts,
 polite debt reminders and fake-alert guidance for Nigerian WhatsApp sellers —
-in **English, Pidgin and Hausa**. Mobile-first (360px first), built to
+in **English, Pidgin, Hausa, Yoruba and Igbo**. Mobile-first (360px first), built to
 production standard: hackathons are a launch channel, not the finish line.
 
 **Biyani never holds funds.** Customers pay the seller's own bank account or
@@ -28,7 +28,7 @@ search still required before paid launch.
 
 - **AI invoice assistant** (added 2026-12-23, ForgeHacks build): type the sale
   like you would say it — "Aisha bought 2 bags of rice 85k, paid 50k" in
-  English, Pidgin or Hausa — and Biyani drafts the invoice (customer, items,
+  English, Pidgin, Hausa, Yoruba or Igbo — and Biyani drafts the invoice (customer, items,
   quantities, unit prices, paid/balance) with a confidence score and
   warnings. The seller reviews/edits before creating; nothing auto-sends.
   Engine: a real LLM (Groq `llama-3.3-70b-versatile` or Gemini, JSON mode,
@@ -38,7 +38,7 @@ search still required before paid launch.
   draft. No fake AI claims.
 
 - Seller onboarding: business name, WhatsApp number, bank details and/or own
-  payment link, message language (EN/Pidgin/Hausa toggle in the header).
+  payment link, message language (EN/Pidgin/Hausa/Yoruba/Igbo toggle in the header).
 - Create an invoice in <30s: customer, items, due date → public invoice page
   (`/i/:token`, unguessable 256-bit token) + one-tap `wa.me` message.
 - Part payments with balance tracking; overpayment is rejected; status is
@@ -62,7 +62,7 @@ search still required before paid launch.
 - **Books Phase 2 (2026-12-23)**: day-close reconciliation (count cash +
   transfer + POS vs recorded collections; extra money flags likely forgotten
   sales, short flags till expenses/counting errors; one saved close per day),
-  ask-your-books Q&A in English/Pidgin/Hausa ("How much did I sell this
+  ask-your-books Q&A in English/Pidgin/Hausa/Yoruba/Igbo ("How much did I sell this
   week?", "Who dey owe me?", "Wetin sell pass?", "Nawa riba ta yau?")
   answered deterministically from the seller's own records — an LLM, when
   configured, may only classify an unrecognised question, never produce
@@ -162,7 +162,9 @@ npm run seed:demo      # optional labelled demo data
 5. Verify: `/api/health` → `{"ok":true,"db":"postgres"}`, sign up, onboard,
    create invoice, open public link logged-out, record part + full payment,
    open stamped receipt.
-6. Native-speaker review of Hausa/Pidgin strings before paid launch;
+6. Native-speaker review of Pidgin/Hausa/Yoruba/Igbo strings before paid
+   launch (Yoruba/Igbo added 2026-12-23 in plain market wording, tone
+   marks omitted — review is REQUIRED, not optional);
    trademark/domain check for "Biyani".
 
 ## Monetization

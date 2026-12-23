@@ -7,7 +7,7 @@
 import { formatNaira } from './money.js'
 import { summarisePeriod, weekRange, isLowStock, stockValueKobo } from './ledger.js'
 
-export type AskLang = 'en' | 'pcm' | 'ha'
+export type AskLang = 'en' | 'pcm' | 'ha' | 'yo' | 'ig'
 export type AskIntent =
   | 'sales' | 'profit' | 'expenses' | 'debtors' | 'top_products'
   | 'low_stock' | 'stock_value' | 'collected' | 'unknown'
@@ -39,6 +39,10 @@ export function detectLanguage(q: string): AskLang {
   const t = ` ${norm(q)} `
   const ha = ['nawa', 'sayu', 'sayarwa', 'riba', 'bashi', 'kudi', 'yau', 'jiya', 'mako', 'wata', 'wane', 'kaya', 'kashe', 'karba']
   const pcm = ['wetin', 'dey', 'owe', 'sell pass', 'how much i', 'don', 'wey', 'na who', 'abi', 'chop']
+  const yo = ['elo', 'tita', 'ere', 'gbese', 'owo', 'oni', 'ana', 'ose', 'osu', 'inawo', 'o n ta', 'ta ju']
+  const ig = ['ego ole', 'ahia', 'uru', 'ugwo', 'taa', 'unyaah', 'izu', 'onwa', 'mmefu', 'recha', 'ji m']
+  if (yo.filter((w) => t.includes(w)).length >= 2) return 'yo'
+  if (ig.filter((w) => t.includes(w)).length >= 2) return 'ig'
   if (ha.some((w) => t.includes(` ${w}`))) return 'ha'
   if (pcm.some((w) => t.includes(w))) return 'pcm'
   return 'en'
@@ -46,23 +50,23 @@ export function detectLanguage(q: string): AskLang {
 
 export function detectPeriod(q: string): AskPeriod {
   const t = norm(q)
-  if (/\b(yesterday|jiya)\b/.test(t)) return 'yesterday'
-  if (/\b(week|mako|7 days|seven days)\b/.test(t)) return 'week'
-  if (/\b(month|wata|30 days)\b/.test(t)) return 'month'
+  if (/\b(yesterday|jiya|ana|unyaah)\b/.test(t)) return 'yesterday'
+  if (/\b(week|mako|ose|izu|7 days|seven days)\b/.test(t)) return 'week'
+  if (/\b(month|wata|osu|onwa|30 days)\b/.test(t)) return 'month'
   if (/\b(all|ever|total|duk)\b/.test(t)) return 'all'
   return 'today'
 }
 
 export function classifyQuestion(q: string): AskIntent {
   const t = norm(q)
-  if (/(owe|debt|bashi|balance.*customer|customer.*balance|who.*pay.*remain)/.test(t)) return 'debtors'
-  if (/(sell pass|best sell|top|most sold|wetin.*sell|wane.*saye|popular)/.test(t)) return 'top_products'
-  if (/(low stock|running low|finish|kare|restock|stock.*low|kaya.*rage)/.test(t)) return 'low_stock'
+  if (/(owe|debt|bashi|gbese|ji ugwo|ji m|balance.*customer|customer.*balance|who.*pay.*remain|ta ni o je|onye ji)/.test(t)) return 'debtors'
+  if (/(sell pass|best sell|top|most sold|wetin.*sell|wane.*saye|popular|ta ju|recha nke oma|ahia.*ga)/.test(t)) return 'top_products'
+  if (/(low stock|running low|finish|kare|restock|stock.*low|kaya.*rage|oja.*din|ngwa.*ebelata)/.test(t)) return 'low_stock'
   if (/(stock value|value.*stock|inventory worth|kaya.*nawa)/.test(t)) return 'stock_value'
-  if (/(profit|riba|gain|make.*money|net)/.test(t)) return 'profit'
-  if (/(expense|spent|spend|kashe|kudin da ya fita|cost.*run)/.test(t)) return 'expenses'
-  if (/(collect|received|karba|cash.*in|paid me|money.*enter)/.test(t)) return 'collected'
-  if (/(sell|sold|sales|sayarwa|sayu|revenue|how much.*make)/.test(t)) return 'sales'
+  if (/(profit|riba|gain|make.*money|net|\bere\b|\buru\b)/.test(t)) return 'profit'
+  if (/(expense|spent|spend|kashe|kudin da ya fita|cost.*run|inawo|mmefu)/.test(t)) return 'expenses'
+  if (/(collect|received|karba|cash.*in|paid me|money.*enter|gba owo|natara ego)/.test(t)) return 'collected'
+  if (/(sell|sold|sales|sayarwa|sayu|revenue|how much.*make|tita|ire ahia|ahia m|elo.*\bta\b|ego ole.*rere|mo ta)/.test(t)) return 'sales'
   return 'unknown'
 }
 
@@ -81,6 +85,8 @@ const PERIOD_LABEL: Record<AskLang, Record<AskPeriod, string>> = {
   en: { today: 'today', yesterday: 'yesterday', week: 'this week', month: 'this month', all: 'in total' },
   pcm: { today: 'today', yesterday: 'yesterday', week: 'this week', month: 'this month', all: 'for total' },
   ha: { today: 'yau', yesterday: 'jiya', week: 'wannan mako', month: 'wannan wata', all: 'gaba daya' },
+  yo: { today: 'oni', yesterday: 'ana', week: 'ose yii', month: 'osu yii', all: 'lapapo' },
+  ig: { today: 'taa', yesterday: 'unyaah', week: 'izu a', month: 'onwa a', all: 'ngukota' },
 }
 
 export const ASK_SUGGESTIONS = [
@@ -89,6 +95,8 @@ export const ASK_SUGGESTIONS = [
   'Wetin sell pass?',
   'Nawa riba ta yau?',
   'What is running low?',
+  'Elo ni mo ta ni ose yii?',
+  'Ego ole ka m rere n\'izu a?',
 ]
 
 export function answerQuestion(
@@ -109,7 +117,11 @@ export function answerQuestion(
 
   switch (intent) {
     case 'sales': {
-      const answer = language === 'ha'
+      const answer = language === 'yo'
+        ? `Tita yin ${label}: ${formatNaira(sum.salesKobo)} lati tita ${sum.saleCount}. E ti gba ${formatNaira(sum.collectedKobo)}.`
+        : language === 'ig'
+          ? `Ire ahia gi ${label}: ${formatNaira(sum.salesKobo)} site na ire ahia ${sum.saleCount}. I natara ${formatNaira(sum.collectedKobo)}.`
+          : language === 'ha'
         ? `Sayarwarka ${label}: ${formatNaira(sum.salesKobo)} daga sayarwa ${sum.saleCount}. Ka karba ${formatNaira(sum.collectedKobo)}.`
         : language === 'pcm'
           ? `You sell ${formatNaira(sum.salesKobo)} ${label} (${sum.saleCount} sales). Money wey don enter: ${formatNaira(sum.collectedKobo)}.`
@@ -119,7 +131,11 @@ export function answerQuestion(
     }
     case 'profit': {
       const margin = sum.marginPercent !== null ? ` (margin ${sum.marginPercent}%)` : ''
-      const answer = language === 'ha'
+      const answer = language === 'yo'
+        ? `Ere yin ${label}: ${formatNaira(sum.netProfitKobo)}${margin}. Tita ${formatNaira(sum.salesKobo)}, owo oja ${formatNaira(sum.costKobo)}, inawo ${formatNaira(sum.expensesKobo)}.`
+        : language === 'ig'
+          ? `Uru gi ${label}: ${formatNaira(sum.netProfitKobo)}${margin}. Ire ahia ${formatNaira(sum.salesKobo)}, ego ngwa ${formatNaira(sum.costKobo)}, mmefu ${formatNaira(sum.expensesKobo)}.`
+          : language === 'ha'
         ? `Ribarka ${label}: ${formatNaira(sum.netProfitKobo)}${margin}. Sayarwa ${formatNaira(sum.salesKobo)}, kudin kaya ${formatNaira(sum.costKobo)}, kashe ${formatNaira(sum.expensesKobo)}.`
         : language === 'pcm'
           ? `Your profit ${label} na ${formatNaira(sum.netProfitKobo)}${margin}. Sales ${formatNaira(sum.salesKobo)}, cost ${formatNaira(sum.costKobo)}, expenses ${formatNaira(sum.expensesKobo)}.`
@@ -134,7 +150,11 @@ export function answerQuestion(
       }
       const top = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
         .map(([c, v]) => `${c} ${formatNaira(v)}`).join(', ')
-      const answer = language === 'ha'
+      const answer = language === 'yo'
+        ? `E na ${formatNaira(sum.expensesKobo)} ${label}${top ? `: ${top}` : ''}.`
+        : language === 'ig'
+          ? `I mefuru ${formatNaira(sum.expensesKobo)} ${label}${top ? `: ${top}` : ''}.`
+          : language === 'ha'
         ? `Ka kashe ${formatNaira(sum.expensesKobo)} ${label}${top ? `: ${top}` : ''}.`
         : language === 'pcm'
           ? `You spend ${formatNaira(sum.expensesKobo)} ${label}${top ? `: ${top}` : ''}.`
@@ -143,7 +163,11 @@ export function answerQuestion(
     }
     case 'collected': {
       const owed = sum.salesKobo - sum.collectedKobo
-      const answer = language === 'pcm'
+      const answer = language === 'yo'
+        ? `Owo ti e gba ${label}: ${formatNaira(sum.collectedKobo)}. Owo to ku: ${formatNaira(owed)}.`
+        : language === 'ig'
+          ? `Ego i natara ${label}: ${formatNaira(sum.collectedKobo)}. Ego foduru: ${formatNaira(owed)}.`
+          : language === 'pcm'
         ? `Money wey enter ${label}: ${formatNaira(sum.collectedKobo)}. Balance wey remain for those sales: ${formatNaira(owed)}.`
         : language === 'ha'
           ? `Kudin da ka karba ${label}: ${formatNaira(sum.collectedKobo)}. Sauran: ${formatNaira(owed)}.`
@@ -155,8 +179,12 @@ export function answerQuestion(
       const list = [...data.debtors].sort((a, b) => b.balanceKobo - a.balanceKobo).slice(0, 5)
         .map((d) => `${d.customerName} ${formatNaira(d.balanceKobo)}`).join(', ')
       const answer = data.debtors.length === 0
-        ? (language === 'pcm' ? 'Nobody dey owe you. All invoices don clear.' : language === 'ha' ? 'Babu mai binka bashi. Duk an biya.' : 'Nobody owes you — all invoices are cleared.')
-        : language === 'pcm'
+        ? (language === 'pcm' ? 'Nobody dey owe you. All invoices don clear.' : language === 'ha' ? 'Babu mai binka bashi. Duk an biya.' : language === 'yo' ? 'Ko si eni ti o je yin lowo. Gbogbo iwe owo ti san.' : language === 'ig' ? 'Onweghi onye ji gi ugwo. Akwukwo ugwo niile akwuchala.' : 'Nobody owes you — all invoices are cleared.')
+        : language === 'yo'
+          ? `Eniyan ${data.debtors.length} je yin ni ${formatNaira(total)} lapapo: ${list}.`
+          : language === 'ig'
+            ? `Mmadu ${data.debtors.length} ji gi ${formatNaira(total)} ngukota: ${list}.`
+            : language === 'pcm'
           ? `${data.debtors.length} people dey owe you ${formatNaira(total)} total: ${list}.`
           : language === 'ha'
             ? `Mutane ${data.debtors.length} na binka ${formatNaira(total)}: ${list}.`
