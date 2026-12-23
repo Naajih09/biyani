@@ -41,6 +41,12 @@ function safeJson(text: string): unknown {
 
 export async function handleHttp(req: Req, res: Res): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost')
+  // Single-function deployment: vercel.json rewrites /api/:path* to
+  // /api/index?__path=:path*, so restore the original API pathname.
+  const rewritten = url.searchParams.get('__path')
+  if (rewritten !== null) {
+    url.pathname = rewritten ? `/api/${rewritten.replace(/^\/+/, '')}` : '/api'
+  }
   let body: unknown
   try {
     body = req.method === 'GET' || req.method === 'DELETE' ? undefined : await readBody(req)
