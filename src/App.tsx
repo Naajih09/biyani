@@ -5,6 +5,7 @@ import AuthScreen from './components/AuthScreen.js'
 import LandingPage from './components/LandingPage.js'
 import AdminFeedback from './components/AdminFeedback.js'
 import AdminDashboard from './components/AdminDashboard.js'
+import SupportFab from './components/SupportFab.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
 import { LANG_LABELS, type Lang } from '../shared/templates.js'
@@ -65,14 +66,19 @@ export default function App() {
   const publicInvoice = path.match(/^\/i\/([^/]+)$/)
   const publicReceipt = path.match(/^\/r\/([^/]+)$/)
   const publicProof = path.match(/^\/p\/([^/]+)$/)
-  if (publicInvoice) return <PublicPage token={publicInvoice[1]} kind="invoice" />
-  if (publicReceipt) return <PublicPage token={publicReceipt[1]} kind="receipt" />
-  if (publicProof) return <PublicProofPage token={publicProof[1]} />
   if (path === '/admin') return <AdminDashboard />
   if (path === '/admin/feedback') return <AdminFeedback />
-  if (path === '/app') return <SellerApp />
+  // Floating support/feedback circle on landing, seller app and public
+  // invoice/receipt/proof pages (offset clears nav / sticky CTA).
+  if (publicInvoice)
+    return <><PublicPage token={publicInvoice[1]} kind="invoice" /><SupportFab /></>
+  if (publicReceipt)
+    return <><PublicPage token={publicReceipt[1]} kind="receipt" /><SupportFab /></>
+  if (publicProof)
+    return <><PublicProofPage token={publicProof[1]} /><SupportFab /></>
+  if (path === '/app') return <><SellerApp /><SupportFab offset="app" /></>
   // Landing page is the front door; the seller app lives at /app.
-  return <LandingPage />
+  return <><LandingPage /><SupportFab offset="landing" /></>
 }
 
 function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt' }) {
