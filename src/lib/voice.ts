@@ -37,12 +37,53 @@ export function appendTranscript(existing: string, transcript: string): string {
   return base ? `${base} ${spoken}` : spoken
 }
 
+export type MicPermission = 'granted' | 'denied' | 'unavailable'
+
+interface MediaDevicesLike {
+  getUserMedia: (constraints: { audio: boolean }) => Promise<{
+    getTracks: () => Array<{ stop: () => void }>
+  }>
+}
+
+/**
+ * Ask the browser for microphone access first, so the seller gets the
+ * normal "Allow microphone?" popup before recognition starts (some
+ * browsers silently fail recognition with not-allowed instead of
+ * prompting). The stream is stopped immediately — Biyani never records
+ * or uploads audio; recognition itself is done by the browser.
+ */
+export async function requestMicrophonePermission(
+  mediaDevices: MediaDevicesLike | undefined =
+    typeof navigator !== 'undefined'
+      ? (navigator.mediaDevices as MediaDevicesLike | undefined)
+      : undefined,
+): Promise<MicPermission> {
+  if (!mediaDevices?.getUserMedia) return 'unavailable'
+  try {
+    const stream = await mediaDevices.getUserMedia({ audio: true })
+    stream.getTracks().forEach((track) => track.stop())
+    return 'granted'
+  } catch (err) {
+    const name = (err as { name?: string } | null)?.name ?? ''
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'unavailable'
+    return 'denied'
+  }
+}
+
+/** Step-by-step unblock instructions shown when the mic is denied. */
+export const MIC_BLOCKED_STEPS: string[] = [
+  'Tap the lock / tune icon at the left of the address bar.',
+  'Tap Permissions (or Site settings), then Microphone.',
+  'Choose Allow, come back here, and tap “Say the sale” again.',
+  'Still blocked? Chrome Settings → Site settings → Microphone → biyani.com.ng → Allow. Or just type the sale instead.',
+]
+
 /** Plain-language message for a SpeechRecognition error code. */
 export function voiceErrorMessage(code: string): string {
   switch (code) {
     case 'not-allowed':
     case 'service-not-allowed':
-      return 'Microphone permission was blocked. Allow microphone access for this site, or type the sale instead.'
+      return 'Microphone permission was blocked, so Biyani cannot hear you yet.'
     case 'no-speech':
       return 'No speech heard. Tap the mic and say the sale again, closer to the phone.'
     case 'audio-capture':

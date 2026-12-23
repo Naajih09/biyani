@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   appendTranscript,
   getSpeechRecognitionCtor,
+  MIC_BLOCKED_STEPS,
+  requestMicrophonePermission,
   readTranscripts,
   speechLangFor,
   voiceErrorMessage,
@@ -43,6 +45,25 @@ describe('voice input helpers', () => {
       final: 'Aisha bought 2 bags of rice 85k',
       interim: 'paid fif',
     })
+  })
+
+  it('requests mic permission via getUserMedia and stops tracks at once', async () => {
+    let stopped = 0
+    const granted = {
+      getUserMedia: async () => ({ getTracks: () => [{ stop: () => { stopped++ } }] }),
+    }
+    await expect(requestMicrophonePermission(granted)).resolves.toBe('granted')
+    expect(stopped).toBe(1)
+    const denied = {
+      getUserMedia: async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }) },
+    }
+    await expect(requestMicrophonePermission(denied)).resolves.toBe('denied')
+    const missing = {
+      getUserMedia: async () => { throw Object.assign(new Error('x'), { name: 'NotFoundError' }) },
+    }
+    await expect(requestMicrophonePermission(missing)).resolves.toBe('unavailable')
+    await expect(requestMicrophonePermission(undefined)).resolves.toBe('unavailable')
+    expect(MIC_BLOCKED_STEPS.join(' ')).toMatch(/Allow/)
   })
 
   it('explains recognition errors in plain language', () => {

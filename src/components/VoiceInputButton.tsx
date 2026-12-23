@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { Lang } from '../../shared/templates.js'
 import {
   getSpeechRecognitionCtor,
+  MIC_BLOCKED_STEPS,
   readTranscripts,
+  requestMicrophonePermission,
   speechLangFor,
   voiceErrorMessage,
   type SpeechRecognitionLike,
@@ -28,6 +30,8 @@ export default function VoiceInputButton({
 }) {
   const [supported] = useState(() => getSpeechRecognitionCtor() !== null)
   const [listening, setListening] = useState(false)
+  const [requesting, setRequesting] = useState(false)
+  const [micBlocked, setMicBlocked] = useState(false)
   const [interim, setInterim] = useState('')
   const [error, setError] = useState('')
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
@@ -48,11 +52,25 @@ export default function VoiceInputButton({
     recognitionRef.current?.stop()
   }
 
-  function start() {
+  async function start() {
     const Ctor = getSpeechRecognitionCtor()
-    if (!Ctor) return
+    if (!Ctor || requesting) return
     setError('')
+    setMicBlocked(false)
     setInterim('')
+    // Trigger the browser's own "Allow microphone?" popup first —
+    // recognition alone silently fails on some browsers when blocked.
+    setRequesting(true)
+    const permission = await requestMicrophonePermission()
+    setRequesting(false)
+    if (permission === 'denied') {
+      setMicBlocked(true)
+      return
+    }
+    if (permission === 'unavailable') {
+      setError('No microphone found on this device. Type the sale instead.')
+      return
+    }
     finalRef.current = ''
     const recognition = new Ctor()
     recognition.lang = speechLangFor(lang)
@@ -65,6 +83,10 @@ export default function VoiceInputButton({
       setInterim(partial)
     }
     recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setMicBlocked(true)
+        return
+      }
       const message = voiceErrorMessage(event.error)
       if (message) setError(message)
     }
@@ -92,6 +114,7 @@ export default function VoiceInputButton({
         type="button"
         aria-pressed={listening}
         aria-label={listening ? `Stop listening for ${contextLabel}` : `Say the ${contextLabel} by voice`}
+        disabled={requesting}
         onClick={listening ? stop : start}
         className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 font-semibold transition ${
           listening
@@ -113,12 +136,35 @@ export default function VoiceInputButton({
           <path d="M5 10a7 7 0 0 0 14 0" />
           <path d="M12 19v3" />
         </svg>
-        {listening ? 'Listening… tap to stop' : `Say the ${contextLabel}`}
+        {requesting ? 'Allow microphone in the popup…' : listening ? 'Listening… tap to stop' : `Say the ${contextLabel}`}
       </button>
       {listening && (
         <p className="mt-2 text-sm text-slate-600" role="status">
           {interim ? `“${interim}”` : 'Speak now — e.g. “Aisha bought 2 bags of rice 85k, paid 50k”.'}
         </p>
+      )}
+      {requesting && (
+        <p className="mt-2 text-sm text-slate-600" role="status">
+          Your browser is asking for microphone access — tap <strong>Allow</strong> in the popup.
+          Biyani does not record or upload audio.
+        </p>
+      )}
+      {micBlocked && (
+        <div className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="alert">
+          <p className="font-semibold">Microphone is blocked for Biyani.</p>
+          <ol className="mt-1.5 list-decimal space-y-1 pl-5">
+            {MIC_BLOCKED_STEPS.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            onClick={start}
+            className="mt-2.5 inline-flex min-h-11 items-center rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white"
+          >
+            I allowed it — try again
+          </button>
+        </div>
       )}
       {error && (
         <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800" role="alert">{error}</p>
