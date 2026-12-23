@@ -910,24 +910,43 @@ function NewInvoice({ lang, onCreated }: { lang: Lang; onCreated: (inv: Invoice)
       <h3 className="mb-2 mt-5 font-bold">Items</h3>
       {items.map((item, idx) => (
         <div key={idx} className="mb-3 rounded-2xl bg-slate-50 p-3">
+          <label className={labelCls} htmlFor={`item-${idx}-name`}>
+            Item name{items.length > 1 ? ` ${idx + 1}` : ''}
+          </label>
           <input
-            className={inputCls} required placeholder="What did they buy?"
-            aria-label={`Item ${idx + 1} description`}
+            id={`item-${idx}-name`}
+            className={inputCls} required placeholder="e.g. Bag of rice"
             value={item.description}
             onChange={(e) => setItems(items.map((it, i) => (i === idx ? { ...it, description: e.target.value } : it)))}
           />
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <input
-              className={inputCls} required inputMode="decimal" aria-label={`Item ${idx + 1} quantity`}
-              placeholder="Qty" value={item.quantity}
-              onChange={(e) => setItems(items.map((it, i) => (i === idx ? { ...it, quantity: e.target.value } : it)))}
-            />
-            <input
-              className={inputCls} required inputMode="decimal" aria-label={`Item ${idx + 1} price in naira`}
-              placeholder="Price ₦" value={item.unitPriceNaira}
-              onChange={(e) => setItems(items.map((it, i) => (i === idx ? { ...it, unitPriceNaira: e.target.value } : it)))}
-            />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div>
+              <label className={labelCls} htmlFor={`item-${idx}-qty`}>Quantity</label>
+              <input
+                id={`item-${idx}-qty`}
+                className={inputCls} required inputMode="decimal"
+                placeholder="e.g. 3" value={item.quantity}
+                onChange={(e) => setItems(items.map((it, i) => (i === idx ? { ...it, quantity: e.target.value } : it)))}
+              />
+            </div>
+            <div>
+              <label className={labelCls} htmlFor={`item-${idx}-price`}>Unit price (₦ each)</label>
+              <input
+                id={`item-${idx}-price`}
+                className={inputCls} required inputMode="decimal"
+                placeholder="e.g. 1000" value={item.unitPriceNaira}
+                onChange={(e) => setItems(items.map((it, i) => (i === idx ? { ...it, unitPriceNaira: e.target.value } : it)))}
+              />
+            </div>
           </div>
+          {(Number(item.quantity) || 0) > 0 && (Number(item.unitPriceNaira) || 0) > 0 && (
+            <p className="mt-2 text-sm text-slate-500">
+              {item.quantity} × {formatNaira(Math.round((Number(item.unitPriceNaira) || 0) * 100))} ={' '}
+              <span className="font-semibold text-slate-700">
+                {formatNaira(Math.round((Number(item.quantity) || 0) * (Number(item.unitPriceNaira) || 0) * 100))}
+              </span>
+            </p>
+          )}
           {items.length > 1 && (
             <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-rose-600"
               onClick={() => setItems(items.filter((_, i) => i !== idx))}>
@@ -1704,15 +1723,25 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
         <label className={`${labelCls} mt-3`} htmlFor="sale-desc">What sold</label>
         <input id="sale-desc" className={inputCls} required value={saleForm.description}
           onChange={(e) => setSaleForm({ ...saleForm, description: e.target.value })} />
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          <input className={inputCls} required inputMode="decimal" aria-label="Quantity" placeholder="Qty"
-            value={saleForm.quantity} onChange={(e) => setSaleForm({ ...saleForm, quantity: e.target.value })} />
-          <input className={inputCls} required inputMode="decimal" aria-label="Unit price naira" placeholder="Price ₦"
-            value={saleForm.unitPriceNaira} onChange={(e) => setSaleForm({ ...saleForm, unitPriceNaira: e.target.value })} />
-          <input className={inputCls} inputMode="decimal" aria-label="Paid naira, blank means full" placeholder="Paid ₦"
-            value={saleForm.paidNaira} onChange={(e) => setSaleForm({ ...saleForm, paidNaira: e.target.value })} />
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div>
+            <label className={labelCls} htmlFor="sale-qty">Quantity</label>
+            <input id="sale-qty" className={inputCls} required inputMode="decimal" placeholder="e.g. 3"
+              value={saleForm.quantity} onChange={(e) => setSaleForm({ ...saleForm, quantity: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="sale-price">Unit price (₦)</label>
+            <input id="sale-price" className={inputCls} required inputMode="decimal" placeholder="e.g. 1000"
+              value={saleForm.unitPriceNaira} onChange={(e) => setSaleForm({ ...saleForm, unitPriceNaira: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelCls} htmlFor="sale-paid">Paid (₦)</label>
+            <input id="sale-paid" className={inputCls} inputMode="decimal" placeholder="Blank = full"
+              value={saleForm.paidNaira} onChange={(e) => setSaleForm({ ...saleForm, paidNaira: e.target.value })} />
+          </div>
         </div>
-        <input className={`${inputCls} mt-2`} aria-label="Customer name optional" placeholder="Customer (optional)"
+        <label className={`${labelCls} mt-3`} htmlFor="sale-customer">Customer name (optional)</label>
+        <input id="sale-customer" className={inputCls} placeholder="e.g. Aisha Bello"
           value={saleForm.customerName} onChange={(e) => setSaleForm({ ...saleForm, customerName: e.target.value })} />
         <button className={`${primaryBtn} mt-4 w-full`}>Save sale</button>
       </form>
