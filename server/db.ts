@@ -38,6 +38,7 @@ const TABLES = [
      "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
      "customerId" TEXT NOT NULL REFERENCES seller_customers(id) ON DELETE CASCADE,
      number TEXT NOT NULL, "customerName" TEXT, "totalKobo" INTEGER NOT NULL,
+     "discountKobo" INTEGER NOT NULL DEFAULT 0,
      "dueDate" TEXT, note TEXT,
      "publicToken" TEXT NOT NULL UNIQUE, "receiptToken" TEXT NOT NULL UNIQUE,
      "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
@@ -162,6 +163,7 @@ const TABLES = [
 const MIGRATIONS = [
   `ALTER TABLE seller_users ADD COLUMN IF NOT EXISTS "lastSeenAt" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "customerName" TEXT`,
+  `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "discountKobo" INTEGER NOT NULL DEFAULT 0`,
   `UPDATE seller_invoices SET "customerName" = (
      SELECT s."customerName" FROM seller_sales s
      WHERE s."invoiceId" = seller_invoices.id AND s."customerName" IS NOT NULL

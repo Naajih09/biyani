@@ -4,7 +4,7 @@ import { getDb } from './db.js'
 import { getCurrentUser, HttpError } from './auth.js'
 import * as repo from './repository.js'
 import {
-  invoiceTotalKobo, lineTotalKobo, nairaToKobo, normalisePhone, validatePayment, waLink,
+  discountKoboFor, invoiceTotalKobo, lineTotalKobo, nairaToKobo, normalisePhone, validatePayment, waLink,
 } from '../shared/money.js'
 import { invoiceMessage, receiptMessage, reminderMessage, type Lang } from '../shared/templates.js'
 import { checkAlert } from '../shared/alert.js'
@@ -55,6 +55,9 @@ const invoiceSchema = z.object({
     .max(50),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   note: z.string().trim().max(500).optional().nullable(),
+  // Discount deducted from the subtotal: fixed amount OR %, never both.
+  discountNaira: z.number().nonnegative().max(1_000_000_000).optional().nullable(),
+  discountPercent: z.number().nonnegative().max(100).optional().nullable(),
 })
 
 const productSchema = z.object({
@@ -124,6 +127,7 @@ function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, or
     customerName: inv.customer.name,
     invoiceNumber: inv.number,
     totalKobo: inv.math.totalKobo,
+    discountKobo: inv.math.discountKobo,
     balanceKobo: inv.math.balanceKobo,
     dueDate: inv.dueDate,
     link: `${origin}/i/${inv.publicToken}`,
@@ -155,6 +159,8 @@ function publicView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null) {
     sellerWhatsapp: profile?.whatsapp ?? null,
     customerName: inv.customer.name,
     items: inv.items,
+    subtotalKobo: inv.math.subtotalKobo,
+    discountKobo: inv.math.discountKobo,
     totalKobo: inv.math.totalKobo,
     paidKobo: inv.math.paidKobo,
     balanceKobo: inv.math.balanceKobo,
@@ -405,21 +411,25 @@ async function route(
         lineTotalKobo: lineTotalKobo({ ...item, unitPriceKobo }),
       }
     })
-    const totalKobo = invoiceTotalKobo(items)
-    if (totalKobo <= 0) throw new HttpError(400, 'Invoice total must be above ₦0')
+    const subtotalKobo = invoiceTotalKobo(items)
+    if (subtotalKobo <= 0) throw new HttpError(400, 'Invoice total must be above ₦0')
+    const { discountKobo, error: discountError } = discountKoboFor(subtotalKobo, input)
+    if (discountError) throw new HttpError(400, discountError)
+    const totalKobo = subtotalKobo - discountKobo
     const customer = await repo.upsertCustomer(db, user.id, input.customerName, customerWhatsapp)
     const created = await repo.createInvoice(db, user.id, {
       customerId: customer.id,
       customerName: input.customerName,
       items,
       totalKobo,
+      discountKobo,
       dueDate: input.dueDate ?? null,
       note: input.note ?? null,
     })
     // Books: invoice is a sale; matching products decrement stock.
     await repo.recordSale(db, user.id, {
       customerName: input.customerName, invoiceId: created.id, paidKobo: 0,
-      method: 'transfer', source: 'invoice',
+      method: 'transfer', source: 'invoice', discountKobo,
       items: input.items.map((item, i) => ({
         productId: item.productId ?? null, description: item.description,
         quantity: item.quantity, unitPriceKobo: items[i].unitPriceKobo,

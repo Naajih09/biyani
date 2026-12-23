@@ -31,6 +31,7 @@ export interface Invoice {
   id: string
   number: string
   totalKobo: number
+  discountKobo: number
   dueDate: string | null
   note: string | null
   createdAt: string
@@ -38,6 +39,8 @@ export interface Invoice {
   items: InvoiceItem[]
   payments: Payment[]
   math: {
+    subtotalKobo: number
+    discountKobo: number
     totalKobo: number
     paidKobo: number
     balanceKobo: number
@@ -98,6 +101,8 @@ export interface PublicInvoice {
   sellerWhatsapp: string | null
   customerName: string
   items: InvoiceItem[]
+  subtotalKobo: number
+  discountKobo: number
   totalKobo: number
   paidKobo: number
   balanceKobo: number

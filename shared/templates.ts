@@ -23,6 +23,7 @@ export interface MessageContext {
   customerName: string
   invoiceNumber: string
   totalKobo: number
+  discountKobo?: number
   balanceKobo: number
   dueDate: string | null
   link: string
@@ -37,8 +38,18 @@ function due(ctx: MessageContext, lang: Lang): string {
   return ` Due ${ctx.dueDate}.`
 }
 
+function discountNote(ctx: MessageContext, lang: Lang): string {
+  if (!ctx.discountKobo) return ''
+  const d = formatNaira(ctx.discountKobo)
+  if (lang === 'yo') return ` (idinku ${d} ti wa ninu re)`
+  if (lang === 'ig') return ` (mbelata ${d} di na ya)`
+  if (lang === 'ha') return ` (an rage ${d})`
+  if (lang === 'pcm') return ` (we don remove discount ${d})`
+  return ` (discount of ${d} already deducted)`
+}
+
 export function invoiceMessage(ctx: MessageContext, lang: Lang): string {
-  const total = formatNaira(ctx.totalKobo)
+  const total = formatNaira(ctx.totalKobo) + discountNote(ctx, lang)
   if (lang === 'yo')
     return `E ku ojo ${ctx.customerName}, eyi ni iwe owo yin lati ${ctx.businessName}: ${ctx.invoiceNumber}, apapo ${total}.${due(ctx, lang)} E wo ki e san nibi: ${ctx.link} E seun!`
   if (lang === 'ig')

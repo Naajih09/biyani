@@ -39,6 +39,7 @@ export interface InvoiceRow {
   customerName: string | null
   number: string
   totalKobo: number
+  discountKobo: number
   dueDate: string | null
   note: string | null
   publicToken: string
@@ -215,6 +216,7 @@ export async function createInvoice(
     customerName: string
     items: { description: string; quantity: number; unitPriceKobo: number; lineTotalKobo: number }[]
     totalKobo: number
+    discountKobo?: number
     dueDate: string | null
     note: string | null
   },
@@ -226,6 +228,7 @@ export async function createInvoice(
     customerName: input.customerName,
     number: await nextInvoiceNumber(db, ownerId),
     totalKobo: input.totalKobo,
+    discountKobo: input.discountKobo ?? 0,
     dueDate: input.dueDate,
     note: input.note,
     publicToken: newToken(),
@@ -234,11 +237,11 @@ export async function createInvoice(
     updatedAt: now(),
   }
   await db.query(
-    `INSERT INTO seller_invoices (id, "ownerId", "customerId", "customerName", number, "totalKobo", "dueDate",
+    `INSERT INTO seller_invoices (id, "ownerId", "customerId", "customerName", number, "totalKobo", "discountKobo", "dueDate",
      note, "publicToken", "receiptToken", "createdAt", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      row.id, ownerId, row.customerId, row.customerName, row.number, row.totalKobo, row.dueDate, row.note,
+      row.id, ownerId, row.customerId, row.customerName, row.number, row.totalKobo, row.discountKobo, row.dueDate, row.note,
       row.publicToken, row.receiptToken, row.createdAt, row.updatedAt,
     ],
   )
@@ -266,8 +269,9 @@ async function detail(db: SqlDb, invoice: InvoiceRow): Promise<InvoiceDetail> {
     payments.map((p) => Number(p.amountKobo)),
     invoice.dueDate,
     today(),
+    Number(invoice.discountKobo ?? 0),
   )
-  return { ...invoice, totalKobo: Number(invoice.totalKobo), customer: { ...customers[0], name: invoice.customerName ?? customers[0]?.name }, items, payments, math }
+  return { ...invoice, totalKobo: Number(invoice.totalKobo), discountKobo: Number(invoice.discountKobo ?? 0), customer: { ...customers[0], name: invoice.customerName ?? customers[0]?.name }, items, payments, math }
 }
 
 export async function listInvoices(db: SqlDb, ownerId: string): Promise<InvoiceDetail[]> {
@@ -442,6 +446,7 @@ export interface SaleItemInput {
 export async function recordSale(db: SqlDb, ownerId: string, input: {
   customerName?: string | null; items: SaleItemInput[]; paidKobo: number
   method: string; source: string; note?: string | null; invoiceId?: string | null; soldAt?: string
+  discountKobo?: number
 }): Promise<{ sale: SaleRow; lowStock: ProductRow[] }> {
   let totalKobo = 0; let costKobo = 0
   const resolved: (SaleItemInput & { lineTotalKobo: number; unitCostKobo: number })[] = []
@@ -455,6 +460,8 @@ export async function recordSale(db: SqlDb, ownerId: string, input: {
     costKobo += Math.round(item.quantity * unitCostKobo)
     resolved.push({ ...item, productId: product?.id ?? null, unitCostKobo, lineTotalKobo })
   }
+  // Books record what the customer actually owes: subtotal minus discount.
+  totalKobo = Math.max(0, totalKobo - (input.discountKobo ?? 0))
   const sale: SaleRow = {
     id: randomUUID(), ownerId, invoiceId: input.invoiceId ?? null,
     customerName: input.customerName ?? null, totalKobo, costKobo,

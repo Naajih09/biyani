@@ -128,6 +128,10 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
           ))}
         </ul>
         <dl className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm">
+          {data.discountKobo > 0 && (<>
+            <div className="flex justify-between text-slate-500"><dt>Subtotal</dt><dd>{formatNaira(data.subtotalKobo)}</dd></div>
+            <div className="flex justify-between text-emerald-700"><dt>Discount</dt><dd>−{formatNaira(data.discountKobo)}</dd></div>
+          </>)}
           <div className="flex justify-between"><dt>Total</dt><dd className="font-bold">{formatNaira(data.totalKobo)}</dd></div>
           <div className="flex justify-between text-emerald-700"><dt>Paid</dt><dd>{formatNaira(data.paidKobo)}</dd></div>
           <div className="flex justify-between text-base font-extrabold"><dt>Balance</dt><dd>{formatNaira(data.balanceKobo)}</dd></div>
@@ -510,6 +514,10 @@ function InvoiceDetail({
           ))}
         </ul>
         <dl className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm">
+          {invoice.math.discountKobo > 0 && (<>
+            <div className="flex justify-between text-slate-500"><dt>Subtotal</dt><dd>{formatNaira(invoice.math.subtotalKobo)}</dd></div>
+            <div className="flex justify-between text-emerald-700"><dt>Discount</dt><dd>−{formatNaira(invoice.math.discountKobo)}</dd></div>
+          </>)}
           <div className="flex justify-between"><dt>Total</dt><dd className="font-bold">{formatNaira(invoice.math.totalKobo)}</dd></div>
           <div className="flex justify-between text-emerald-700"><dt>{t.paid}</dt><dd>{formatNaira(invoice.math.paidKobo)}</dd></div>
           <div className="flex justify-between text-base font-extrabold"><dt>{t.balance}</dt><dd>{formatNaira(invoice.math.balanceKobo)}</dd></div>
@@ -580,12 +588,20 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
   const [items, setItems] = useState([{ description: '', quantity: '1', unitPriceNaira: '' }])
   const [dueDate, setDueDate] = useState('')
   const [note, setNote] = useState('')
+  const [discountType, setDiscountType] = useState<'amount' | 'percent'>('amount')
+  const [discountValue, setDiscountValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const total = items.reduce(
+  const subtotal = items.reduce(
     (sum, i) => sum + (Number(i.quantity) || 0) * (Number(i.unitPriceNaira) || 0),
     0,
   )
+  const discountInput = Math.max(0, Number(discountValue) || 0)
+  const discount = discountType === 'percent'
+    ? (subtotal * Math.min(discountInput, 100)) / 100
+    : discountInput
+  const total = subtotal - discount
+  const discountTooBig = discount > 0 && total <= 0
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -602,6 +618,8 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
         })),
         dueDate: dueDate || null,
         note: note || null,
+        discountNaira: discountType === 'amount' && discountInput > 0 ? discountInput : null,
+        discountPercent: discountType === 'percent' && discountInput > 0 ? discountInput : null,
       })
       await onCreated(invoice)
     } catch (err) {
@@ -691,6 +709,40 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
         + Add item
       </button>
 
+      <h3 className="mb-2 mt-5 font-bold">Discount (optional)</h3>
+      <div className="rounded-2xl bg-slate-50 p-3">
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Discount type">
+          <button type="button" aria-pressed={discountType === 'amount'}
+            className={`min-h-11 rounded-xl font-semibold ${discountType === 'amount' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600'}`}
+            onClick={() => setDiscountType('amount')}>₦ amount</button>
+          <button type="button" aria-pressed={discountType === 'percent'}
+            className={`min-h-11 rounded-xl font-semibold ${discountType === 'percent' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-600'}`}
+            onClick={() => setDiscountType('percent')}>% percent</button>
+        </div>
+        <label className={`${labelCls} mt-3`} htmlFor="discount">
+          {discountType === 'percent' ? 'Discount %' : 'Discount amount (₦)'}
+        </label>
+        <input id="discount" className={inputCls} inputMode="decimal"
+          placeholder={discountType === 'percent' ? 'e.g. 10' : 'e.g. 5000'}
+          value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} />
+        <dl className="mt-3 space-y-1 text-sm">
+          <div className="flex justify-between text-slate-500">
+            <dt>Subtotal</dt><dd>{formatNaira(Math.round(subtotal * 100))}</dd>
+          </div>
+          {discount > 0 && (
+            <div className="flex justify-between text-emerald-700">
+              <dt>Discount</dt><dd>−{formatNaira(Math.round(discount * 100))}</dd>
+            </div>
+          )}
+          <div className="flex justify-between text-base font-extrabold">
+            <dt>Total to pay</dt><dd>{formatNaira(Math.max(0, Math.round(total * 100)))}</dd>
+          </div>
+        </dl>
+        {discountTooBig && (
+          <p className="mt-2 text-sm text-rose-700">Discount must be less than the subtotal.</p>
+        )}
+      </div>
+
       <label className={`${labelCls} mt-4`} htmlFor="due">Due date (optional)</label>
       <input id="due" type="date" className={inputCls} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
       <label className={`${labelCls} mt-3`} htmlFor="note">Note (optional)</label>
@@ -698,8 +750,8 @@ function NewInvoice({ onCreated }: { onCreated: (inv: Invoice) => Promise<void> 
         placeholder="e.g. Delivery included" />
 
       {error && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      <button className={`${primaryBtn} mt-5 w-full`} disabled={busy}>
-        {busy ? 'Creating…' : `Create invoice · ${formatNaira(Math.round(total * 100))}`}
+      <button className={`${primaryBtn} mt-5 w-full`} disabled={busy || discountTooBig}>
+        {busy ? 'Creating…' : `Create invoice · ${formatNaira(Math.max(0, Math.round(total * 100)))}`}
       </button>
     </form>
   )
