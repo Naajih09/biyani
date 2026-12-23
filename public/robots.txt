@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /admin
+Disallow: /i/
+Disallow: /r/
+Disallow: /p/
+Disallow: /api/
+Sitemap: https://biyani.com.ng/sitemap.xml

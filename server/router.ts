@@ -104,12 +104,17 @@ const paymentSchema = z.object({
   note: z.string().trim().max(300).optional().nullable(),
 })
 
+export const CANONICAL_ORIGIN = 'https://biyani.com.ng'
+
 function appOrigin(headers: Record<string, string | string[] | undefined>): string {
+  // Share links (invoice/receipt/proof) always use the canonical domain in
+  // production, even when the seller opened the old *.vercel.app URL, so
+  // customers always land on biyani.com.ng. APP_ORIGIN overrides (tests/preview).
+  if (process.env.APP_ORIGIN) return process.env.APP_ORIGIN.replace(/\/$/, '')
   const host = headers['x-forwarded-host'] ?? headers['host']
-  const proto = headers['x-forwarded-proto'] ?? 'https'
   const h = Array.isArray(host) ? host[0] : host
-  if (h) return `${Array.isArray(proto) ? proto[0] : proto}://${h}`
-  return process.env.APP_ORIGIN ?? 'http://localhost:5173'
+  if (h && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h)) return `http://${h}`
+  return CANONICAL_ORIGIN
 }
 
 function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, origin: string) {

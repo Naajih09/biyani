@@ -1,5 +1,7 @@
 # Biyani — WhatsApp seller toolkit
 
+**Live: https://biyani.com.ng** (canonical; https://biyani.vercel.app fallback)
+
 **Biya ni** (Hausa: "pay me"). Invoices, part payments, stamped receipts,
 polite debt reminders and fake-alert guidance for Nigerian WhatsApp sellers —
 in **English, Pidgin, Hausa, Yoruba and Igbo**. Mobile-first (360px first), built to
@@ -137,7 +139,7 @@ npm run seed:demo      # optional labelled demo data
 | `SUPABASE_URL` | `https://rqdfxfvbinkrftrocrhg.supabase.co` |
 | `VITE_SUPABASE_URL` | same |
 | `VITE_SUPABASE_ANON_KEY` | publishable/anon key (browser-safe) |
-| `APP_ORIGIN` | deployed origin, e.g. `https://biyani.vercel.app` |
+| `APP_ORIGIN` | deployed origin, e.g. `https://biyani.com.ng` |
 
 ## Phase 3 — proof pack, credit readiness, pricing (2026-12-23)
 
@@ -199,4 +201,4 @@ npm run seed:demo      # optional labelled demo data
 3. Status-image + caption generator (Zura ideas bank #3) as care-plan add-on.
 4. Voice-note invoice creation (Hausa/Pidgin) feeding the same invoice core.
 5. Customer statements, export (CSV/PDF), multi-staff roles.
-6. Split Supabase project + custom domain when revenue justifies it.
+6. Split Supabase project when revenue justifies it. Custom domain done 2026-12-23: https://biyani.com.ng (WhoGoHost, expires 2027-12-23) is canonical; biyani.vercel.app remains as fallback. Supabase Auth Site URL/redirects and social bios must point to biyani.com.ng.

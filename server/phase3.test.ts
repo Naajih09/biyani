@@ -153,7 +153,7 @@ describe('phase 3 API (SQLite, dev auth)', () => {
     expect(created.status).toBe(201)
     const pack = (created.body as { pack: { id: string; token: string; link: string; whatsappShare: string } }).pack
     token = pack.token; packId = pack.id
-    expect(pack.link).toBe(`https://biyani.test/p/${token}`)
+    expect(pack.link).toBe(`https://biyani.com.ng/p/${token}`)
     expect(pack.whatsappShare).toContain('wa.me')
 
     const pub = await handleApiRequest('GET', `/api/public/proof/${token}`, undefined, {})
