@@ -148,6 +148,32 @@ export interface FeedbackItem {
   source: string; createdAt: string
 }
 
+export interface AdminUser {
+  id: string; email: string; name: string | null
+  businessName: string | null; language: string | null
+  createdAt: string; lastSeenAt: string | null; lastActivityAt: string | null
+  invoiceCount: number; saleCount: number; expenseCount: number
+  productCount: number; customerCount: number; feedbackCount: number
+  invoicedKobo: number; salesKobo: number
+}
+export interface AdminActivity {
+  type: string; label: string; email: string | null
+  businessName: string | null; amountKobo: number | null; createdAt: string
+}
+export interface AdminOverview {
+  generatedAt: string
+  totals: {
+    users: number; businesses: number; signups7d: number; signups30d: number
+    activeUsers7d: number; invoices: number; invoicedKobo: number
+    sales: number; salesKobo: number; collectedKobo: number
+    booksEntries: number; expenses: number; products: number; customers: number
+    dayCloses: number; proofPacks: number; feedback: number
+    averageRating: number | null
+  }
+  users: AdminUser[]
+  activity: AdminActivity[]
+}
+
 let accessToken: string | null = null
 export function setAccessToken(token: string | null) {
   accessToken = token
@@ -240,6 +266,7 @@ export const api = {
     name: string | null; rating: number | null; category: string
     message: string; website: string; startedAt: number
   }) => request<{ ok: boolean }>('/api/feedback', { method: 'POST', body: JSON.stringify(input) }),
+  adminOverview: () => request<AdminOverview>('/api/admin/overview'),
   adminFeedback: () =>
     request<{ feedback: FeedbackItem[]; summary: { total: number; averageRating: number | null } }>(
       '/api/admin/feedback'),

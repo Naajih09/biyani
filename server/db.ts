@@ -18,7 +18,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS seller_users (
      id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT,
      "authProvider" TEXT NOT NULL DEFAULT 'dev', "authSubject" TEXT,
-     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL,
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL, "lastSeenAt" TEXT,
      UNIQUE ("authProvider", "authSubject"))`,
   `CREATE TABLE IF NOT EXISTS seller_profiles (
      id TEXT PRIMARY KEY,
@@ -143,6 +143,7 @@ const TABLES = [
  *  name from the linked ledger sale (stored correctly at creation), else
  *  the current customer name. */
 const MIGRATIONS = [
+  `ALTER TABLE seller_users ADD COLUMN IF NOT EXISTS "lastSeenAt" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "customerName" TEXT`,
   `UPDATE seller_invoices SET "customerName" = (
      SELECT s."customerName" FROM seller_sales s

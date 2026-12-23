@@ -10,6 +10,7 @@ export interface SellerUserRow {
   authSubject: string | null
   createdAt: string
   updatedAt: string
+  lastSeenAt: string | null
 }
 
 export interface ProfileRow {
@@ -80,6 +81,16 @@ export function newToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
+/** Record sign-in/activity, throttled to one write per minute per user. */
+async function touchLastSeen(db: SqlDb, row: SellerUserRow): Promise<SellerUserRow> {
+  const seen = row.lastSeenAt ? Date.parse(row.lastSeenAt) : 0
+  if (Date.now() - seen < 60_000) return row
+  const ts = now()
+  await db.query('UPDATE seller_users SET "lastSeenAt" = ? WHERE id = ?', [ts, row.id])
+    .catch(() => {})
+  return { ...row, lastSeenAt: ts }
+}
+
 export async function upsertSellerUser(
   db: SqlDb,
   input: { email: string; name?: string | null; authProvider: string; authSubject?: string },
@@ -89,7 +100,7 @@ export async function upsertSellerUser(
       'SELECT * FROM seller_users WHERE "authProvider" = ? AND "authSubject" = ?',
       [input.authProvider, input.authSubject],
     )
-    if (rows[0]) return rows[0]
+    if (rows[0]) return touchLastSeen(db, rows[0])
   }
   const byEmail = await db.query<SellerUserRow>('SELECT * FROM seller_users WHERE email = ?', [
     input.email,
@@ -101,9 +112,9 @@ export async function upsertSellerUser(
         'UPDATE seller_users SET "authProvider" = ?, "authSubject" = ?, "updatedAt" = ? WHERE id = ?',
         [input.authProvider, input.authSubject, now(), byEmail[0].id],
       )
-      return { ...byEmail[0], authProvider: input.authProvider, authSubject: input.authSubject }
+      return touchLastSeen(db, { ...byEmail[0], authProvider: input.authProvider, authSubject: input.authSubject })
     }
-    return byEmail[0]
+    return touchLastSeen(db, byEmail[0])
   }
   const row: SellerUserRow = {
     id: randomUUID(),
@@ -113,10 +124,11 @@ export async function upsertSellerUser(
     authSubject: input.authSubject ?? null,
     createdAt: now(),
     updatedAt: now(),
+    lastSeenAt: now(),
   }
   await db.query(
-    'INSERT INTO seller_users (id, email, name, "authProvider", "authSubject", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [row.id, row.email, row.name, row.authProvider, row.authSubject, row.createdAt, row.updatedAt],
+    'INSERT INTO seller_users (id, email, name, "authProvider", "authSubject", "createdAt", "updatedAt", "lastSeenAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [row.id, row.email, row.name, row.authProvider, row.authSubject, row.createdAt, row.updatedAt, row.lastSeenAt],
   )
   return row
 }
@@ -773,4 +785,143 @@ export async function listFeedback(db: SqlDb, limit = 100): Promise<FeedbackRow[
     `SELECT id,"ownerId",name,email,rating,category,message,status,source,"createdAt"
      FROM seller_feedback ORDER BY "createdAt" DESC LIMIT ?`, [limit])
   return rows.map((r) => ({ ...r, rating: r.rating == null ? null : Number(r.rating) }))
+}
+
+// ---- Admin dashboard (allowlisted admins only; enforced in router) ----
+// Privacy: emails/business names/usage counts for the operator only.
+// Never exposes passwords (none stored), bank details, tokens, or
+// customer WhatsApp numbers.
+
+export interface AdminUserRow {
+  id: string; email: string; name: string | null
+  businessName: string | null; language: string | null
+  createdAt: string; lastSeenAt: string | null; lastActivityAt: string | null
+  invoiceCount: number; saleCount: number; expenseCount: number
+  productCount: number; customerCount: number; feedbackCount: number
+  invoicedKobo: number; salesKobo: number
+}
+
+export interface AdminActivityRow {
+  type: string; label: string; email: string | null
+  businessName: string | null; amountKobo: number | null; createdAt: string
+}
+
+const countOf = async (db: SqlDb, sql: string, params: unknown[] = []) => {
+  const rows = await db.query<{ n: number }>(sql, params)
+  return Number(rows[0]?.n ?? 0)
+}
+
+export async function adminOverview(db: SqlDb) {
+  const day = 24 * 60 * 60 * 1000
+  const since = (days: number) => new Date(Date.now() - days * day).toISOString()
+  const [
+    userCount, businessCount, invoiceCount, saleCount, expenseCount,
+    productCount, customerCount, dayCloseCount, proofPackCount,
+    feedbackCount, signups7d, signups30d, active7d,
+  ] = await Promise.all([
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_users'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_profiles'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_invoices'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_sales'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_expenses'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_products WHERE active = 1'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_customers'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_day_closes'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_proof_packs WHERE "revokedAt" IS NULL'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_feedback'),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_users WHERE "createdAt" >= ?', [since(7)]),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_users WHERE "createdAt" >= ?', [since(30)]),
+    countOf(db, 'SELECT COUNT(*) AS n FROM seller_users WHERE "lastSeenAt" >= ?', [since(7)]),
+  ])
+  const sums = await db.query<{
+    invoicedKobo: number; salesKobo: number; collectedKobo: number; avgRating: number | null
+  }>(
+    `SELECT
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices) AS "invoicedKobo",
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_sales) AS "salesKobo",
+       (SELECT COALESCE(SUM("paidKobo"),0) FROM seller_sales) AS "collectedKobo",
+       (SELECT AVG(rating) FROM seller_feedback WHERE rating IS NOT NULL) AS "avgRating"`)
+  const s = sums[0] ?? { invoicedKobo: 0, salesKobo: 0, collectedKobo: 0, avgRating: null }
+
+  const usersRaw = await db.query<AdminUserRow>(
+    `SELECT u.id, u.email, u.name, p."businessName", p.language,
+       u."createdAt", u."lastSeenAt",
+       (SELECT COUNT(*) FROM seller_invoices i WHERE i."ownerId" = u.id) AS "invoiceCount",
+       (SELECT COUNT(*) FROM seller_sales x WHERE x."ownerId" = u.id) AS "saleCount",
+       (SELECT COUNT(*) FROM seller_expenses x WHERE x."ownerId" = u.id) AS "expenseCount",
+       (SELECT COUNT(*) FROM seller_products x WHERE x."ownerId" = u.id AND x.active = 1) AS "productCount",
+       (SELECT COUNT(*) FROM seller_customers x WHERE x."ownerId" = u.id) AS "customerCount",
+       (SELECT COUNT(*) FROM seller_feedback x WHERE x."ownerId" = u.id) AS "feedbackCount",
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_invoices i WHERE i."ownerId" = u.id) AS "invoicedKobo",
+       (SELECT COALESCE(SUM("totalKobo"),0) FROM seller_sales x WHERE x."ownerId" = u.id) AS "salesKobo",
+       (SELECT MAX(t) FROM (
+          SELECT MAX("createdAt") AS t FROM seller_invoices WHERE "ownerId" = u.id
+          UNION ALL SELECT MAX("createdAt") FROM seller_sales WHERE "ownerId" = u.id
+          UNION ALL SELECT MAX("createdAt") FROM seller_expenses WHERE "ownerId" = u.id
+          UNION ALL SELECT MAX("createdAt") FROM seller_products WHERE "ownerId" = u.id
+          UNION ALL SELECT MAX("createdAt") FROM seller_day_closes WHERE "ownerId" = u.id
+          UNION ALL SELECT MAX("createdAt") FROM seller_feedback WHERE "ownerId" = u.id
+        ) m) AS "lastActivityAt"
+     FROM seller_users u
+     LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+     ORDER BY u."createdAt" DESC LIMIT 200`)
+  const users: AdminUserRow[] = usersRaw.map((u) => ({
+    ...u,
+    invoiceCount: Number(u.invoiceCount), saleCount: Number(u.saleCount),
+    expenseCount: Number(u.expenseCount), productCount: Number(u.productCount),
+    customerCount: Number(u.customerCount), feedbackCount: Number(u.feedbackCount),
+    invoicedKobo: Number(u.invoicedKobo), salesKobo: Number(u.salesKobo),
+    lastActivityAt: u.lastActivityAt ?? u.lastSeenAt ?? u.createdAt,
+  }))
+
+  const activity = await db.query<AdminActivityRow>(
+    `SELECT type, label, email, "businessName", "amountKobo", "createdAt" FROM (
+       SELECT 'signup' AS type, 'Signed up' AS label, u.email,
+         p."businessName", NULL AS "amountKobo", u."createdAt"
+         FROM seller_users u LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+       UNION ALL
+       SELECT 'business', 'Set up business profile', u.email, p."businessName", NULL, p."createdAt"
+         FROM seller_profiles p JOIN seller_users u ON u.id = p."ownerId"
+       UNION ALL
+       SELECT 'invoice', 'Created invoice ' || i.number, u.email, p."businessName",
+         i."totalKobo", i."createdAt"
+         FROM seller_invoices i JOIN seller_users u ON u.id = i."ownerId"
+         LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+       UNION ALL
+       SELECT 'sale', 'Recorded a sale', u.email, p."businessName", x."totalKobo", x."createdAt"
+         FROM seller_sales x JOIN seller_users u ON u.id = x."ownerId"
+         LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+         WHERE x.source = 'manual'
+       UNION ALL
+       SELECT 'expense', 'Recorded an expense', u.email, p."businessName", x."amountKobo", x."createdAt"
+         FROM seller_expenses x JOIN seller_users u ON u.id = x."ownerId"
+         LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+       UNION ALL
+       SELECT 'feedback', 'Sent feedback (' || f.category || ')', f.email, NULL, NULL, f."createdAt"
+         FROM seller_feedback f
+       UNION ALL
+       SELECT 'proof', 'Created a proof pack', u.email, p."businessName", NULL, x."createdAt"
+         FROM seller_proof_packs x JOIN seller_users u ON u.id = x."ownerId"
+         LEFT JOIN seller_profiles p ON p."ownerId" = u.id
+     ) a ORDER BY "createdAt" DESC LIMIT 30`)
+
+  return {
+    generatedAt: now(),
+    totals: {
+      users: userCount, businesses: businessCount, signups7d, signups30d,
+      activeUsers7d: active7d,
+      invoices: invoiceCount, invoicedKobo: Number(s.invoicedKobo),
+      sales: saleCount, salesKobo: Number(s.salesKobo),
+      collectedKobo: Number(s.collectedKobo),
+      booksEntries: saleCount + expenseCount + dayCloseCount,
+      expenses: expenseCount, products: productCount, customers: customerCount,
+      dayCloses: dayCloseCount, proofPacks: proofPackCount,
+      feedback: feedbackCount,
+      averageRating: s.avgRating == null ? null : Math.round(Number(s.avgRating) * 10) / 10,
+    },
+    users,
+    activity: activity.map((a) => ({
+      ...a, amountKobo: a.amountKobo == null ? null : Number(a.amountKobo),
+    })),
+  }
 }

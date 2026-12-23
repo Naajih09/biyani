@@ -286,6 +286,11 @@ async function route(
   const db = await getDb()
   const user = await getCurrentUser(db, headers)
 
+  // Admin dashboard (allowlisted emails only; no profile required).
+  if (method === 'GET' && path === '/api/admin/overview') {
+    if (!isAdminEmail(user.email)) throw new HttpError(403, 'Admin access required')
+    return { status: 200, body: await repo.adminOverview(db) }
+  }
   // Admin feedback inbox (allowlisted emails only; no profile required).
   if (method === 'GET' && path === '/api/admin/feedback') {
     if (!isAdminEmail(user.email)) throw new HttpError(403, 'Admin access required')

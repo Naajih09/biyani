@@ -25,6 +25,14 @@ search still required before paid launch.
   (`GET /api/admin/feedback`), gated to `BIYANI_ADMIN_EMAILS`
   (default: biznaajih@gmail.com, naajihibnsiraj@gmail.com). The seller app
   lives at `/app`; public invoice/receipt/proof links are unchanged.
+- **Admin dashboard** (added 2026-12-23): `/admin` (`GET /api/admin/overview`),
+  same admin allowlist. Totals (users, sign-ups 7/30d, active 7d, invoices,
+  sales, books entries, feedback + average rating), a searchable user list
+  (email, business, signed up, last seen, last activity, per-user usage
+  counts/values) and a recent-activity feed. `seller_users.lastSeenAt` is
+  stamped on sign-in (throttled to one write/minute). Privacy: admin-only,
+  and the payload never includes passwords (none stored), bank details,
+  share tokens, or customers' phone numbers.
 
 - **AI invoice assistant** (added 2026-12-23, ForgeHacks build): type the sale
   like you would say it — "Aisha bought 2 bags of rice 85k, paid 50k" in

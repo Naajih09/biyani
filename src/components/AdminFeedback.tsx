@@ -29,6 +29,7 @@ export default function AdminFeedback() {
     <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
       <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">Biyani admin</p>
       <h1 className="font-display mt-1 text-3xl font-semibold">Feedback inbox</h1>
+      <p className="mt-2 text-sm font-bold"><a href="/admin" className="text-emerald-700 underline">← Admin dashboard</a></p>
       {summary && (
         <p className="mt-2 text-sm text-slate-600">
           {summary.total} message{summary.total === 1 ? '' : 's'}
