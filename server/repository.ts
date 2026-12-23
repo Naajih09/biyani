@@ -874,13 +874,16 @@ export async function adminOverview(db: SqlDb) {
     lastActivityAt: u.lastActivityAt ?? u.lastSeenAt ?? u.createdAt,
   }))
 
+  // CAST every NULL in this UNION: Postgres resolves an untyped NULL to
+  // text, which then conflicts with the integer amountKobo branches
+  // ("UNION types text and integer cannot be matched"). SQLite tolerates it.
   const activity = await db.query<AdminActivityRow>(
     `SELECT type, label, email, "businessName", "amountKobo", "createdAt" FROM (
        SELECT 'signup' AS type, 'Signed up' AS label, u.email,
-         p."businessName", NULL AS "amountKobo", u."createdAt"
+         p."businessName", CAST(NULL AS INTEGER) AS "amountKobo", u."createdAt"
          FROM seller_users u LEFT JOIN seller_profiles p ON p."ownerId" = u.id
        UNION ALL
-       SELECT 'business', 'Set up business profile', u.email, p."businessName", NULL, p."createdAt"
+       SELECT 'business', 'Set up business profile', u.email, p."businessName", CAST(NULL AS INTEGER), p."createdAt"
          FROM seller_profiles p JOIN seller_users u ON u.id = p."ownerId"
        UNION ALL
        SELECT 'invoice', 'Created invoice ' || i.number, u.email, p."businessName",
@@ -897,10 +900,10 @@ export async function adminOverview(db: SqlDb) {
          FROM seller_expenses x JOIN seller_users u ON u.id = x."ownerId"
          LEFT JOIN seller_profiles p ON p."ownerId" = u.id
        UNION ALL
-       SELECT 'feedback', 'Sent feedback (' || f.category || ')', f.email, NULL, NULL, f."createdAt"
+       SELECT 'feedback', 'Sent feedback (' || f.category || ')', f.email, CAST(NULL AS TEXT), CAST(NULL AS INTEGER), f."createdAt"
          FROM seller_feedback f
        UNION ALL
-       SELECT 'proof', 'Created a proof pack', u.email, p."businessName", NULL, x."createdAt"
+       SELECT 'proof', 'Created a proof pack', u.email, p."businessName", CAST(NULL AS INTEGER), x."createdAt"
          FROM seller_proof_packs x JOIN seller_users u ON u.id = x."ownerId"
          LEFT JOIN seller_profiles p ON p."ownerId" = u.id
      ) a ORDER BY "createdAt" DESC LIMIT 30`)
