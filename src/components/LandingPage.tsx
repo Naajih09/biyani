@@ -105,13 +105,25 @@ function PhoneMock() {
   )
 }
 
-type LandingLang = 'en' | 'yo' | 'ig'
+type LandingLang = 'en' | 'pcm' | 'ha' | 'yo' | 'ig'
 const HERO: Record<LandingLang, { eyebrow: string; headline: string; headlineTail: string; sub: string; cta: string; cta2: string; languages: string }> = {
   en: {
     eyebrow: 'For every small business · English · Pidgin · Hausa · Yoruba · Igbo',
     headline: 'Type the sale like you say it.', headlineTail: 'does the paperwork.',
     sub: 'Invoices, part payments, stamped receipts, daily books, inventory and proof packs — built for Nigerian businesses — shop, online or WhatsApp. Your money goes straight to your own bank. Biyani never holds it.',
     cta: 'Create free account', cta2: 'Tell us what you need', languages: 'languages',
+  },
+  pcm: {
+    eyebrow: 'For every small business · English · Pidgin · Hausa · Yoruba · Igbo',
+    headline: 'Type the sale as you dey talk am.', headlineTail: 'go do the paperwork.',
+    sub: 'Invoice, part payment, stamped receipt, daily books, stock and proof pack — for Nigerian business — shop, online or WhatsApp. Your money go straight enter your own bank. Biyani no dey hold am.',
+    cta: 'Open free account', cta2: 'Tell us wetin you need', languages: 'languages',
+  },
+  ha: {
+    eyebrow: 'Don kowane karamin kasuwanci · English · Pidgin · Hausa · Yoruba · Igbo',
+    headline: 'Rubuta sayarwa kamar yadda kake fada.', headlineTail: 'zai yi aikin takardu.',
+    sub: 'Daftari, biya kadan-kadan, rasit mai hatimi, littafin yau da kullum, kaya da hujja — don kasuwancin Najeriya — shago, yanar gizo ko WhatsApp. Kudinka na zuwa bankinka kai tsaye. Biyani ba ya rike shi.',
+    cta: 'Bude asusu kyauta', cta2: 'Fada mana abin da kake bukata', languages: 'harsuna',
   },
   yo: {
     eyebrow: 'Fun gbogbo ise kekere · English · Pidgin · Hausa · Yoruba · Igbo',
@@ -131,7 +143,7 @@ export default function LandingPage() {
   const ref = useReveal()
   const [landingLang, setLandingLang] = useState<LandingLang>(() => {
     const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('biyani-landing-lang') : null
-    return saved === 'yo' || saved === 'ig' ? saved : 'en'
+    return saved === 'pcm' || saved === 'ha' || saved === 'yo' || saved === 'ig' ? saved : 'en'
   })
   const hero = HERO[landingLang]
   return (
@@ -152,6 +164,8 @@ export default function LandingPage() {
             className="min-h-11 rounded-full border border-[#d8dcd6] bg-transparent px-2 text-sm font-semibold"
             onChange={(e) => { const v = e.target.value as LandingLang; setLandingLang(v); localStorage.setItem('biyani-landing-lang', v) }}>
             <option value="en">English</option>
+            <option value="pcm">Pidgin</option>
+            <option value="ha">Hausa</option>
             <option value="yo">Yoruba</option>
             <option value="ig">Igbo</option>
           </select>
