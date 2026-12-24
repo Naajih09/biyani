@@ -99,6 +99,30 @@ export function voiceErrorMessage(code: string): string {
   }
 }
 
+/**
+ * Errors after which restarting recognition cannot help — the seller
+ * must fix permission/device/language first. Everything else
+ * (notably `no-speech` when they pause to think, and `aborted`)
+ * is a normal browser-initiated end: while the seller still wants
+ * to talk, recognition is restarted automatically and only their
+ * tap on Stop ends the session.
+ */
+const FATAL_VOICE_ERRORS = new Set([
+  'not-allowed',
+  'service-not-allowed',
+  'audio-capture',
+  'language-not-supported',
+])
+
+export function isFatalVoiceError(code: string): boolean {
+  return FATAL_VOICE_ERRORS.has(code)
+}
+
+/** Should recognition auto-restart after ending with this error (if any)? */
+export function shouldRestartRecognition(errorCode: string | null): boolean {
+  return errorCode === null || !isFatalVoiceError(errorCode)
+}
+
 export interface SpeechRecognitionLike {
   lang: string
   continuous: boolean
@@ -107,6 +131,7 @@ export interface SpeechRecognitionLike {
   start: () => void
   stop: () => void
   abort: () => void
+  onstart: (() => void) | null
   onresult: ((event: SpeechResultEventLike) => void) | null
   onerror: ((event: { error: string }) => void) | null
   onend: (() => void) | null

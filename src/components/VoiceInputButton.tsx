@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { Lang } from '../../shared/templates.js'
 import {
   getSpeechRecognitionCtor,
+  isFatalVoiceError,
   MIC_BLOCKED_STEPS,
   readTranscripts,
   requestMicrophonePermission,
+  shouldRestartRecognition,
   speechLangFor,
   voiceErrorMessage,
   type SpeechRecognitionLike,
@@ -17,6 +19,13 @@ import {
  * uploads audio; only the transcript text is handed back, then the same
  * reviewable draft flow runs as for typed text. Nothing auto-sends.
  * Unsupported browsers get an honest type-instead note.
+ *
+ * Listening is continuous and ends only when the seller taps Stop:
+ * browsers (especially Chrome on Android) end recognition by
+ * themselves when the seller pauses, so any browser-initiated end
+ * while the seller still wants to talk restarts recognition
+ * automatically, keeping everything said so far. The full transcript
+ * is delivered once, on Stop.
  */
 export default function VoiceInputButton({
   lang,
@@ -32,12 +41,28 @@ export default function VoiceInputButton({
   const [listening, setListening] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [micBlocked, setMicBlocked] = useState(false)
+  const [heard, setHeard] = useState('')
   const [interim, setInterim] = useState('')
   const [error, setError] = useState('')
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const finalRef = useRef('')
+  /** True from the seller's tap to start until their tap on Stop. */
+  const wantListeningRef = useRef(false)
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Consecutive failed (re)starts, for backoff; reset on any result. */
+  const restartAttemptsRef = useRef(0)
+  const lastErrorRef = useRef<string | null>(null)
+  const interimRef = useRef('')
+  const launchedAtRef = useRef(0)
+  // Latest callback without re-binding recognition handlers.
+  const onTranscriptRef = useRef(onTranscript)
+  onTranscriptRef.current = onTranscript
 
-  useEffect(() => () => recognitionRef.current?.abort(), [])
+  useEffect(() => () => {
+    wantListeningRef.current = false
+    if (restartTimerRef.current) clearTimeout(restartTimerRef.current)
+    recognitionRef.current?.abort()
+  }, [])
 
   if (!supported) {
     return (
@@ -48,15 +73,139 @@ export default function VoiceInputButton({
     )
   }
 
+  /** End the session for good and deliver everything heard, once. */
+  function finish() {
+    wantListeningRef.current = false
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current)
+      restartTimerRef.current = null
+    }
+    recognitionRef.current = null
+    setListening(false)
+    setInterim('')
+    // Keep any last partial words the browser never finalised.
+    if (interimRef.current) {
+      finalRef.current = finalRef.current ? `${finalRef.current} ${interimRef.current}` : interimRef.current
+      interimRef.current = ''
+    }
+    const text = finalRef.current.trim()
+    finalRef.current = ''
+    setHeard('')
+    if (text) onTranscriptRef.current(text)
+  }
+
   function stop() {
-    recognitionRef.current?.stop()
+    wantListeningRef.current = false
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current)
+      restartTimerRef.current = null
+    }
+    const recognition = recognitionRef.current
+    if (recognition) {
+      // onend fires after the last results flush, then finish() runs.
+      try {
+        recognition.stop()
+      } catch {
+        finish()
+      }
+    } else {
+      // Between automatic restarts — nothing to stop, deliver now.
+      finish()
+    }
+  }
+
+  function scheduleRestart() {
+    if (!wantListeningRef.current || restartTimerRef.current) return
+    restartAttemptsRef.current += 1
+    if (restartAttemptsRef.current > 8) {
+      setError('Voice input keeps stopping on this browser. Tap “Say the sale” to try again, or type the sale instead.')
+      finish()
+      return
+    }
+    // Small backoff so a browser that ends instantly (e.g. offline)
+    // is not restarted in a tight loop; pauses restart near-instantly.
+    const delay = Math.min(250 * restartAttemptsRef.current, 2000)
+    restartTimerRef.current = setTimeout(() => {
+      restartTimerRef.current = null
+      if (wantListeningRef.current) launch()
+    }, delay)
+  }
+
+  function launch() {
+    const Ctor = getSpeechRecognitionCtor()
+    if (!Ctor) {
+      finish()
+      return
+    }
+    const recognition = new Ctor()
+    recognition.lang = speechLangFor(lang)
+    // Continuous: keep listening through pauses. Browsers that still
+    // end on their own are restarted from onend below.
+    recognition.continuous = true
+    recognition.interimResults = true
+    recognition.maxAlternatives = 1
+    recognition.onstart = () => {
+      lastErrorRef.current = null
+    }
+    recognition.onresult = (event) => {
+      restartAttemptsRef.current = 0
+      const { final, interim: partial } = readTranscripts(event)
+      if (final) {
+        finalRef.current = finalRef.current ? `${finalRef.current} ${final}` : final
+        setHeard(finalRef.current)
+      }
+      interimRef.current = partial
+      setInterim(partial)
+    }
+    recognition.onerror = (event) => {
+      lastErrorRef.current = event.error
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        wantListeningRef.current = false
+        setMicBlocked(true)
+        return
+      }
+      if (isFatalVoiceError(event.error)) {
+        wantListeningRef.current = false
+        const message = voiceErrorMessage(event.error)
+        if (message) setError(message)
+      }
+      // no-speech / aborted / network etc. are not shown: onend
+      // restarts recognition while the seller still wants to talk.
+    }
+    recognition.onend = () => {
+      if (recognitionRef.current === recognition) recognitionRef.current = null
+      // A session that ran a while was healthy (e.g. ended on a
+      // pause) — only rapid-fire ends count toward the restart cap.
+      if (Date.now() - launchedAtRef.current > 2000) restartAttemptsRef.current = 0
+      if (wantListeningRef.current && interimRef.current) {
+        finalRef.current = finalRef.current ? `${finalRef.current} ${interimRef.current}` : interimRef.current
+        interimRef.current = ''
+        setHeard(finalRef.current)
+      }
+      setInterim('')
+      if (wantListeningRef.current && shouldRestartRecognition(lastErrorRef.current)) {
+        scheduleRestart()
+      } else {
+        finish()
+      }
+    }
+    recognitionRef.current = recognition
+    launchedAtRef.current = Date.now()
+    try {
+      recognition.start()
+      setListening(true)
+    } catch {
+      recognitionRef.current = null
+      if (wantListeningRef.current) scheduleRestart()
+      else finish()
+    }
   }
 
   async function start() {
-    const Ctor = getSpeechRecognitionCtor()
-    if (!Ctor || requesting) return
+    if (requesting || wantListeningRef.current) return
     setError('')
     setMicBlocked(false)
+    setHeard('')
     setInterim('')
     // Trigger the browser's own "Allow microphone?" popup first —
     // recognition alone silently fails on some browsers when blocked.
@@ -72,41 +221,15 @@ export default function VoiceInputButton({
       return
     }
     finalRef.current = ''
-    const recognition = new Ctor()
-    recognition.lang = speechLangFor(lang)
-    recognition.continuous = false
-    recognition.interimResults = true
-    recognition.maxAlternatives = 1
-    recognition.onresult = (event) => {
-      const { final, interim: partial } = readTranscripts(event)
-      if (final) finalRef.current = finalRef.current ? `${finalRef.current} ${final}` : final
-      setInterim(partial)
-    }
-    recognition.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setMicBlocked(true)
-        return
-      }
-      const message = voiceErrorMessage(event.error)
-      if (message) setError(message)
-    }
-    recognition.onend = () => {
-      setListening(false)
-      setInterim('')
-      recognitionRef.current = null
-      const text = finalRef.current.trim()
-      finalRef.current = ''
-      if (text) onTranscript(text)
-    }
-    recognitionRef.current = recognition
-    try {
-      recognition.start()
-      setListening(true)
-    } catch {
-      setError('Voice input could not start. Try again, or type the sale instead.')
-      recognitionRef.current = null
-    }
+    interimRef.current = ''
+    restartAttemptsRef.current = 0
+    lastErrorRef.current = null
+    wantListeningRef.current = true
+    setListening(true)
+    launch()
   }
+
+  const spoken = [heard, interim].filter(Boolean).join(' ')
 
   return (
     <div className="mt-2">
@@ -136,11 +259,13 @@ export default function VoiceInputButton({
           <path d="M5 10a7 7 0 0 0 14 0" />
           <path d="M12 19v3" />
         </svg>
-        {requesting ? 'Allow microphone in the popup…' : listening ? 'Listening… tap to stop' : `Say the ${contextLabel}`}
+        {requesting ? 'Allow microphone in the popup…' : listening ? 'Listening… tap Stop when you finish' : `Say the ${contextLabel}`}
       </button>
       {listening && (
         <p className="mt-2 text-sm text-slate-600" role="status">
-          {interim ? `“${interim}”` : 'Speak now — e.g. “Aisha bought 2 bags of rice 85k, paid 50k”.'}
+          {spoken
+            ? `“${spoken}”`
+            : 'Speak now — e.g. “Aisha bought 2 bags of rice 85k, paid 50k”. Take your time: it keeps listening through pauses until you tap Stop.'}
         </p>
       )}
       {requesting && (

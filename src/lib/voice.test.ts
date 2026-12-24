@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   appendTranscript,
   getSpeechRecognitionCtor,
+  isFatalVoiceError,
   MIC_BLOCKED_STEPS,
   requestMicrophonePermission,
   readTranscripts,
+  shouldRestartRecognition,
   speechLangFor,
   voiceErrorMessage,
 } from './voice.js'
@@ -64,6 +66,21 @@ describe('voice input helpers', () => {
     await expect(requestMicrophonePermission(missing)).resolves.toBe('unavailable')
     await expect(requestMicrophonePermission(undefined)).resolves.toBe('unavailable')
     expect(MIC_BLOCKED_STEPS.join(' ')).toMatch(/Allow/)
+  })
+
+  it('auto-restarts after pauses, stops only on fatal errors', () => {
+    // Browser ended by itself (pause) or no-speech: keep listening
+    // until the seller taps Stop.
+    expect(shouldRestartRecognition(null)).toBe(true)
+    expect(shouldRestartRecognition('no-speech')).toBe(true)
+    expect(shouldRestartRecognition('aborted')).toBe(true)
+    expect(shouldRestartRecognition('network')).toBe(true)
+    // Restarting cannot fix these.
+    for (const code of ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported']) {
+      expect(isFatalVoiceError(code)).toBe(true)
+      expect(shouldRestartRecognition(code)).toBe(false)
+    }
+    expect(isFatalVoiceError('no-speech')).toBe(false)
   })
 
   it('explains recognition errors in plain language', () => {
