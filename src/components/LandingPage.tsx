@@ -39,6 +39,7 @@ const STEPS = [
 
 const FAQS = [
   { q: 'Does Biyani hold my money?', a: 'No. Customers pay your own bank account or your own Paystack/Flutterwave link. Biyani never touches or escrows your funds.' },
+  { q: 'I don’t sell on WhatsApp. Can I still use Biyani?', a: 'Yes. Biyani works for any small business — shop, market stall, services or online. WhatsApp sending is one option; you can also share invoice links anywhere or print receipts.' },
   { q: 'Do I need WhatsApp Business API?', a: 'No. Biyani works with tap-to-send WhatsApp links today, so your personal number stays yours. A dedicated business line is on the roadmap.' },
   { q: 'Which languages does it speak?', a: 'English, Nigerian Pidgin, Hausa, Yoruba and Igbo — in the interface, the AI invoice assistant, reminders and ask-your-books.' },
   { q: 'What does it cost?', a: 'Biyani is free for everyone until February 2027 — no card needed. From February 2027, monthly charging begins (Pro ₦5,000/month, with proof packs, advanced books and priority support). We will tell you clearly before any charge, and you can export your data any time.' },
@@ -107,21 +108,21 @@ function PhoneMock() {
 type LandingLang = 'en' | 'yo' | 'ig'
 const HERO: Record<LandingLang, { eyebrow: string; headline: string; headlineTail: string; sub: string; cta: string; cta2: string; languages: string }> = {
   en: {
-    eyebrow: 'For WhatsApp sellers · English · Pidgin · Hausa · Yoruba · Igbo',
+    eyebrow: 'For every small business · English · Pidgin · Hausa · Yoruba · Igbo',
     headline: 'Type the sale like you say it.', headlineTail: 'does the paperwork.',
-    sub: 'Invoices, part payments, stamped receipts, daily books, inventory and proof packs — built for Nigerian sellers who run their business on WhatsApp. Your money goes straight to your own bank. Biyani never holds it.',
+    sub: 'Invoices, part payments, stamped receipts, daily books, inventory and proof packs — built for Nigerian businesses — shop, online or WhatsApp. Your money goes straight to your own bank. Biyani never holds it.',
     cta: 'Create free account', cta2: 'Tell us what you need', languages: 'languages',
   },
   yo: {
-    eyebrow: 'Fun awon ti n ta lori WhatsApp · English · Pidgin · Hausa · Yoruba · Igbo',
+    eyebrow: 'Fun gbogbo ise kekere · English · Pidgin · Hausa · Yoruba · Igbo',
     headline: 'Ko tita re sile bi o se n so o.', headlineTail: 'yoo se ise iwe naa.',
-    sub: 'Iwe owo, isanwo die-die, risiti, iwe akosile ojoojumo, oja ati eri — fun awon onisowo Naijiria ti n lo WhatsApp. Owo re n lo si banki re taara. Biyani ko ni mu owo re.',
+    sub: 'Iwe owo, isanwo die-die, risiti, iwe akosile ojoojumo, oja ati eri — fun awon onisowo Naijiria — ile itaja, ori ayelujara tabi WhatsApp. Owo re n lo si banki re taara. Biyani ko ni mu owo re.',
     cta: 'Da akanti ofe sile', cta2: 'So fun wa ohun ti o nilo', languages: 'ede',
   },
   ig: {
-    eyebrow: 'Maka ndi na-ere ahia na WhatsApp · English · Pidgin · Hausa · Yoruba · Igbo',
+    eyebrow: 'Maka obere ahia niile · English · Pidgin · Hausa · Yoruba · Igbo',
     headline: "Dee ire ahia gi otu i si ekwu ya.", headlineTail: 'ga-eme oru akwukwo ahu.',
-    sub: 'Akwukwo ugwo, ugwo nkeji, risiti, akwukwo ego kwa ubochi, ngwa ahia na ihe akaebe — maka ndi ahia Naijiria na-eji WhatsApp. Ego gi na-aga n\'ulo akụ gi ozugbo. Biyani anaghi ejide ego gi.',
+    sub: 'Akwukwo ugwo, ugwo nkeji, risiti, akwukwo ego kwa ubochi, ngwa ahia na ihe akaebe — maka ndi ahia Naijiria — ulo ahia, ntaneti ma obu WhatsApp. Ego gi na-aga n\'ulo akụ gi ozugbo. Biyani anaghi ejide ego gi.',
     cta: "Mepụta akaụntụ n'efu", cta2: 'Gwa anyi ihe i choro', languages: 'asusu',
   },
 }
@@ -300,7 +301,7 @@ export default function LandingPage() {
 
       <footer className="landing-footer">
         <p className="font-display text-xl font-bold">Biyani<span className="text-[#0a7c5c]">.</span></p>
-        <p>Biya ni — “pay me” in Hausa. Invoices, books and proof for WhatsApp sellers.</p>
+        <p>Biya ni — “pay me” in Hausa. Run your business. Know your money.</p>
         <nav aria-label="Footer">
           <a href="#features">Features</a>
           <a href="#pricing">Pricing</a>

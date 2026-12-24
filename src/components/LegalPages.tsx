@@ -11,7 +11,7 @@ type Section = { heading: string; body: string[] }
 const PAGES: Record<string, { title: string; intro: string; sections: Section[] }> = {
   terms: {
     title: 'Terms of Service',
-    intro: 'Biyani is a toolkit for WhatsApp sellers: invoices, part-payment tracking, receipts, books, stock and proof packs. By creating an account you agree to these terms.',
+    intro: 'Biyani is a business toolkit for small businesses: invoices, part-payment tracking, receipts, books, stock and proof packs. By creating an account you agree to these terms.',
     sections: [
       { heading: 'Biyani never holds your money', body: [
         'Payments from your customers go straight to your own bank account or your own Paystack/Flutterwave payment link. Biyani does not receive, hold, escrow or transfer customer funds, and is not a bank or payment provider.',

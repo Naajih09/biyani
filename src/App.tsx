@@ -15,7 +15,7 @@ import { formatNaira } from '../shared/money.js'
 import { LANG_LABELS, type Lang } from '../shared/templates.js'
 
 /**
- * Biyani — mobile-first (360px first) WhatsApp seller toolkit.
+ * Biyani — mobile-first (360px first) small-business toolkit — run your business, know your money.
  * Bottom nav, single-column flows, ≥44px targets. Public invoice/receipt
  * pages live at /i/:token and /r/:token and need no sign-in.
  */

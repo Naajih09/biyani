@@ -1,9 +1,9 @@
-# Biyani — WhatsApp seller toolkit
+# Biyani — Run your business. Know your money.
 
 **Live: https://biyani.com.ng** (canonical; https://biyani.vercel.app fallback)
 
 **Biya ni** (Hausa: "pay me"). Invoices, part payments, stamped receipts,
-polite debt reminders and fake-alert guidance for Nigerian WhatsApp sellers —
+polite debt reminders and fake-alert guidance for Nigerian small businesses (shop, online or WhatsApp) —
 in **English, Pidgin, Hausa, Yoruba and Igbo**. Mobile-first (360px first), built to
 production standard: hackathons are a launch channel, not the finish line.
 

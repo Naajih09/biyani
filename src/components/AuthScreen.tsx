@@ -79,8 +79,7 @@ export default function AuthScreen() {
             Biyani<span className="text-emerald-400">.</span>
           </h1>
           <p className="mt-1 text-sm text-slate-300">
-            Biya ni — invoices, receipts and polite reminders for WhatsApp
-            sellers, in English, Pidgin, Hausa, Yoruba and Igbo.
+            Biya ni — run your business, know your money. Invoices, books and profit for every small business, in English, Pidgin, Hausa, Yoruba and Igbo.
           </p>
         </div>
       </header>
