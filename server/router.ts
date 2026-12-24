@@ -123,6 +123,12 @@ const verificationSchema = z.object({
     message: 'Confirm the bank account name matches you or your business',
   }),
   evidenceType: z.enum(['cac', 'alternative']),
+  // Explicit KYB consent (unchecked by default in UI, required here):
+  // documents used only for verification, fraud prevention, legal
+  // compliance; admin-only; images auto-deleted 30 days post-decision.
+  consent: z.literal(true, {
+    message: 'Tick the consent box so Biyani may use these documents for verification',
+  }),
   documents: z.array(verificationDocumentSchema).min(2).max(4),
 })
 const reviewSchema = z.object({
@@ -482,12 +488,19 @@ async function route(
     }
     // ---- KYB review queue + reports (admin only, audit-logged) ----
     if (method === 'GET' && path === '/api/admin/verifications') {
+      // Opportunistic retention purge (also POST .../purge-documents).
+      await repo.purgeExpiredVerificationDocuments(db).catch(() => null)
       const [verifications, reports, audit] = await Promise.all([
         repo.listVerificationsAdmin(db),
         repo.listBusinessReportsAdmin(db),
         repo.listKybAudit(db),
       ])
       return { status: 200, body: { me, verifications, reports, audit } }
+    }
+    if (method === 'POST' && path === '/api/admin/verifications/purge-documents') {
+      const purged = await repo.purgeExpiredVerificationDocuments(db)
+      return { status: 200, body: { ok: true, purged,
+        retentionDays: repo.KYB_DOCUMENT_RETENTION_DAYS } }
     }
     const docMatch = path.match(/^\/api\/admin\/verification-documents\/([^/]+)$/)
     if (method === 'GET' && docMatch) {
@@ -569,9 +582,11 @@ async function route(
   // KYB application: available before/without a business profile so
   // verification never blocks signup or private books use.
   if (method === 'GET' && path === '/api/verification') {
+    await repo.purgeExpiredVerificationDocuments(db).catch(() => null)
+    const freshRow = await repo.getVerification(db, user.id).catch(() => verificationRow)
     const documents = await repo.listVerificationDocuments(db, user.id)
     return { status: 200, body: {
-      verification: repo.verificationView(verificationRow), documents } }
+      verification: repo.verificationView(freshRow), documents } }
   }
   if (method === 'POST' && path === '/api/verification') {
     if (vStatus === 'verified')
@@ -607,7 +622,7 @@ async function route(
       ownerFullName: input.ownerFullName, phone,
       businessName: input.businessName, address: input.address,
       category: input.category, bankAccountName: input.bankAccountName,
-      evidenceType: input.evidenceType, documents,
+      evidenceType: input.evidenceType, consent: input.consent, documents,
     })
     return { status: 201, body: { verification: repo.verificationView(saved),
       message: 'Verification submitted. Biyani admin will review it. You can keep using your books while you wait.' } }

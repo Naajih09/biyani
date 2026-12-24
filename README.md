@@ -247,6 +247,16 @@ brand if a fake business defrauds through a Biyani invoice):
 - Migration `supabase/migrations/20261224000011_biyani_kyb.sql`;
   `server/db.ts` also creates tables idempotently on startup, so deploy
   applies it to live Supabase. No manual bucket/env step.
+- **Privacy tightening (2026-12-24):** explicit unchecked consent
+  checkbox (server-required, consent time + version recorded), never ask
+  BVN, mask-unrelated-numbers guidance, and document images auto-delete
+  30 days after a FINAL approve/reject (pending/request-clearer-docs
+  kept; frozen/open-report legal hold until resolved, then 30 days).
+  Metadata (status, dates, reviewer, document kinds, consent, reason,
+  audit) is kept. Purge runs opportunistically on KYB API access,
+  `POST /api/admin/verifications/purge-documents`, or `npm run purge:kyb`.
+  Migration `20261224000012_biyani_kyb_privacy.sql`; internal checklist
+  `docs/kyb-compliance-checklist.md` (CAC/NDPC/2FA/breach/lawyer steps).
 - Known limits: manual review does not scale forever (add reviewer
   capacity / automated checks later); documents in Postgres dataUrls
   should move to private object storage before large volume; KYB

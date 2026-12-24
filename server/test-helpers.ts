@@ -17,7 +17,7 @@ export async function verifySellerForTests(email: string): Promise<string> {
   await repo.submitVerification(db, user.id, {
     ownerFullName: 'Test Owner', phone: '2348031234567',
     businessName: 'Test Business', address: '1 Test Street, Kaduna',
-    category: 'retail', bankAccountName: 'Test Owner', evidenceType: 'cac',
+    category: 'retail', bankAccountName: 'Test Owner', evidenceType: 'cac', consent: true,
     documents: [
       { kind: 'government_id', ...TEST_DOC },
       { kind: 'cac_certificate', ...TEST_DOC },

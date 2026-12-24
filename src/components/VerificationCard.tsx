@@ -34,10 +34,14 @@ const S: Record<Lang, Record<string, string>> = {
     shopPhoto: 'Shop / stall photo',
     utility: 'Utility bill photo/PDF (optional if association letter added)',
     association: 'Market association letter photo/PDF (optional if utility bill added)',
-    privacy: 'Privacy: documents are stored privately and seen only by Biyani admin for verification, fraud prevention and legal traceability. They are never shown to customers or made public. Do not upload documents that are not yours.',
+    privacy: 'Privacy: documents are stored privately and seen only by Biyani admin for verification, fraud prevention and legal traceability. They are never shown to customers or made public. Document images are auto-deleted 30 days after a final decision; verification metadata is kept for fraud/legal traceability.',
     submit: 'Submit for verification', resubmit: 'Resubmit documents',
     submitting: 'Submitting…', choose: 'Take / choose file', chosen: 'Chosen',
     submittedDocs: 'Documents submitted',
+    consent: 'I consent to Biyani collecting and using these documents only for business verification, fraud prevention and legal compliance. Only Biyani admin can see them. Document images are auto-deleted 30 days after a final decision (kept longer only if my account is frozen or a report is under investigation).',
+    minimise: 'We never ask for your BVN. You may cover unrelated numbers on a document, but your ID name, photo and ID number must be readable for review. Upload only your own documents.',
+    docsDeleted: 'Document images deleted for privacy. Verification record kept.',
+    docsUntil: 'Document images auto-delete after',
   },
   pcm: {
     title: 'Business verification', verified: 'Verified Business',
@@ -64,6 +68,10 @@ const S: Record<Lang, Record<string, string>> = {
     submit: 'Submit for verification', resubmit: 'Resubmit documents',
     submitting: 'Dey submit…', choose: 'Take / choose file', chosen: 'Don choose',
     submittedDocs: 'Documents wey you submit',
+    consent: 'I agree make Biyani collect and use these documents only for business verification, fraud prevention and legal compliance. Na only Biyani admin go see am. Document images go auto-delete 30 days after final decision (except if account freeze or report dey under investigation).',
+    minimise: 'We no go ever ask your BVN. You fit cover numbers wey no concern, but ID name, photo and ID number must clear for review. Upload only your own documents.',
+    docsDeleted: 'Document images don delete for privacy. Verification record still dey.',
+    docsUntil: 'Document images go auto-delete after',
   },
   ha: {
     title: 'Tabbatar da kasuwanci', verified: 'Kasuwanci da aka tabbatar',
@@ -90,6 +98,10 @@ const S: Record<Lang, Record<string, string>> = {
     submit: 'Aika don tabbatarwa', resubmit: 'Sake aika takardu',
     submitting: 'Ana aikawa…', choose: 'Dauki / zabi fayil', chosen: 'An zaba',
     submittedDocs: 'Takardun da aka aika',
+    consent: 'Na amince Biyani ya karbi wadannan takardu don tabbatar da kasuwanci, hana zamba da bin doka kawai. Admin kadai zai gani. Hotunan takardu za a goge bayan kwana 30 da hukunci na karshe (sai idan an daskarar ko ana binciken rahoton zamba).',
+    minimise: 'Ba za mu taba neman BVN dinka ba. Za ka iya rufe lambobi marasa alaka, amma suna, hoto da lambar ID dole su bayyana. Ka aika takardunka kawai.',
+    docsDeleted: 'An goge hotunan takardu don sirri. Bayanan tabbatarwa na nan.',
+    docsUntil: 'Za a goge hotunan takardu bayan',
   },
   yo: {
     title: 'Ijẹrisi isowo', verified: 'Isowo ti a ti jẹrisi',
@@ -116,6 +128,10 @@ const S: Record<Lang, Record<string, string>> = {
     submit: 'Fi sile fun ijẹrisi', resubmit: 'Tun fi awon iwe sile',
     submitting: 'N fi sile…', choose: 'Ya / yan faili', chosen: 'Ti yan',
     submittedDocs: 'Awon iwe ti a fi sile',
+    consent: 'Mo gba pe Biyani le gba awon iwe wonyi fun ijẹrisi isowo, idena jegudujera ati ibamu ofin nikan. Admin Biyani nikan ni yoo ri won. A o pa foto iwe re laifọwọyi ojo 30 lẹhin ipinnu ikẹhin (ayafi ti akanti ba di tabi iwadii ijabọ n lọ).',
+    minimise: 'A ko ni beere BVN re lailai. O le bo awon nomba ti ko kan, sugbon oruko, foto ati nomba ID gbodo han kedere. Fi awon iwe tire nikan sile.',
+    docsDeleted: 'A ti pa foto iwe re fun asiri. Akosile ijẹrisi wa.',
+    docsUntil: 'Foto iwe yoo pare laifọwọyi lẹhin',
   },
   ig: {
     title: 'Nkwenye azumahia', verified: 'Azumahia akwenyere',
@@ -142,6 +158,10 @@ const S: Record<Lang, Record<string, string>> = {
     submit: 'Zipu maka nkwenye', resubmit: 'Zipughachi akwukwo',
     submitting: 'Na-ezipu…', choose: 'See / họrọ faịlụ', chosen: 'Ahọpụtala',
     submittedDocs: 'Akwukwo ezitere',
+    consent: 'Ekwenyere m ka Biyani nakota ma jiri akwukwo ndi a naanị maka nkwenye azumahia, igbochi aghugho na irube isi n’iwu. Naanị admin Biyani ga-ahu ha. A ga-ehichapu foto akwukwo ụbọchị 30 mgbe mkpebi ikpeazụ (ma ewezuga ma akauntu akwusila ma obu nyocha mkpesa na-aga).',
+    minimise: 'Anyị agaghị aju BVN gi. I nwere ike ikpuchi nomba ndị na-emetụtaghị, mana aha, foto na nomba ID ga-apụta ìhè. Zipu naanị akwukwo nke gi.',
+    docsDeleted: 'Ehichapula foto akwukwo maka nzuzo. Ndekọ nkwenye dị.',
+    docsUntil: 'Foto akwukwo ga-ehichapu mgbe',
   },
 }
 
@@ -188,6 +208,7 @@ export default function VerificationCard({ lang, profile, verification, onChange
     evidenceType: (verification?.evidenceType === 'alternative'
       ? 'alternative' : 'cac') as 'cac' | 'alternative',
     attest: false,
+    consent: false,
   })
   const [files, setFiles] = useState<Partial<Record<DocKind,
     { dataUrl: string; fileName: string }>>>({})
@@ -222,7 +243,8 @@ export default function VerificationCard({ lang, profile, verification, onChange
         ownerFullName: form.ownerFullName, phone: form.phone,
         businessName: form.businessName, address: form.address,
         category: form.category, bankAccountName: form.bankAccountName,
-        bankNameMatches: form.attest, evidenceType: form.evidenceType,
+        bankNameMatches: form.attest, consent: form.consent,
+        evidenceType: form.evidenceType,
         documents: docs,
       })
       setCurrent(r.verification); setNotice(r.message); setFiles({})
@@ -301,6 +323,16 @@ export default function VerificationCard({ lang, profile, verification, onChange
           </ul>
         </div>
       )}
+      {current?.documentsDeletedAt && (
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+          {t.docsDeleted} ({new Date(current.documentsDeletedAt).toLocaleDateString('en-NG')})
+        </p>
+      )}
+      {!current?.documentsDeletedAt && current?.documentsRetainedUntil && (
+        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">
+          {t.docsUntil} {new Date(current.documentsRetainedUntil).toLocaleDateString('en-NG')}.
+        </p>
+      )}
       {error && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
 
@@ -342,8 +374,14 @@ export default function VerificationCard({ lang, profile, verification, onChange
             {t.attest}
           </label>
           <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
-            {t.privacy}
+            {t.privacy} {t.minimise}
           </p>
+          <label className="mt-3 flex min-h-11 items-start gap-2 text-sm font-semibold">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" required
+              checked={form.consent}
+              onChange={(e) => setForm({ ...form, consent: e.target.checked })} />
+            {t.consent}
+          </label>
           <button className={`${primaryBtn} mt-4 w-full`} disabled={busy}>
             {busy ? t.submitting
               : status === 'rejected' || status === 'pending' ? t.resubmit : t.submit}

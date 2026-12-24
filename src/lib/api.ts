@@ -115,6 +115,13 @@ export interface Verification {
   reviewNote: string | null
   submittedAt: string | null
   reviewedAt: string | null
+  consentAt: string | null
+  consentVersion: string | null
+  decidedAt: string | null
+  documentsDeletedAt: string | null
+  documentKinds: string[]
+  documentsRetainedUntil: string | null
+  legalHold: boolean
   frozenReason: string | null
 }
 export interface VerificationDocumentMeta {
@@ -128,6 +135,10 @@ export interface AdminVerification {
   bankAccountName: string | null; evidenceType: string | null
   reviewNote: string | null; reviewedBy: string | null
   submittedAt: string | null; reviewedAt: string | null
+  consentAt: string | null; consentVersion: string | null
+  decidedAt: string | null; documentsDeletedAt: string | null
+  documentKinds: string | null
+  legalHoldAt: string | null; legalHoldReason: string | null
   frozenReason: string | null; createdAt: string; updatedAt: string
   email: string; profileBusinessName: string | null
   documents: VerificationDocumentMeta[]; reportCount: number

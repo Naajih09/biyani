@@ -166,6 +166,9 @@ const TABLES = [
      category TEXT, "bankAccountName" TEXT, "evidenceType" TEXT,
      "reviewNote" TEXT, "reviewedBy" TEXT,
      "submittedAt" TEXT, "reviewedAt" TEXT,
+     "consentAt" TEXT, "consentVersion" TEXT,
+     "decidedAt" TEXT, "documentsDeletedAt" TEXT, "documentKinds" TEXT,
+     "legalHoldAt" TEXT, "legalHoldReason" TEXT,
      "frozenAt" TEXT, "frozenReason" TEXT,
      "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_verifications_status_idx
@@ -219,6 +222,21 @@ const MIGRATIONS = [
   `UPDATE seller_invoices SET "customerName" = (
      SELECT c.name FROM seller_customers c WHERE c.id = seller_invoices."customerId")
    WHERE "customerName" IS NULL`,
+  // KYB privacy tightening (2026-12-24): consent record + 30-day
+  // post-decision document purge with legal hold.
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "consentAt" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "consentVersion" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "decidedAt" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "documentsDeletedAt" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "documentKinds" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "legalHoldAt" TEXT`,
+  `ALTER TABLE seller_verifications ADD COLUMN IF NOT EXISTS "legalHoldReason" TEXT`,
+  // Backfill final-decision time for rows decided before this column
+  // existed (request_documents also lands in 'rejected' but, going
+  // forward, leaves decidedAt NULL so its documents are not purged).
+  `UPDATE seller_verifications SET "decidedAt" = "reviewedAt"
+   WHERE "decidedAt" IS NULL AND status IN ('verified', 'rejected')
+     AND "reviewedAt" IS NOT NULL`,
 ]
 
 async function createSqliteDb(databaseUrl: string | undefined): Promise<SqlDb> {

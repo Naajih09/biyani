@@ -14,7 +14,7 @@ const application = (over: Record<string, unknown> = {}) => ({
   ownerFullName: 'Aisha Bello', phone: '08031234567',
   businessName: 'Aisha Fabrics', address: '12 Market Road, Kaduna',
   category: 'fabrics', bankAccountName: 'Aisha Bello',
-  bankNameMatches: true, evidenceType: 'alternative',
+  bankNameMatches: true, consent: true, evidenceType: 'alternative',
   documents: [doc('government_id'), doc('shop_photo'), doc('utility_bill')],
   ...over,
 })
@@ -114,6 +114,13 @@ describe('KYB verification gate (SQLite, dev auth)', () => {
     const noAttest = await handleApiRequest('POST', '/api/verification',
       application({ bankNameMatches: false }), headers)
     expect(noAttest.status).toBe(400)
+    const noConsent = await handleApiRequest('POST', '/api/verification',
+      application({ consent: false }), headers)
+    expect(noConsent.status).toBe(400)
+    const missingConsent = application()
+    delete (missingConsent as Record<string, unknown>).consent
+    expect((await handleApiRequest('POST', '/api/verification',
+      missingConsent, headers)).status).toBe(400)
     const badType = await handleApiRequest('POST', '/api/verification',
       application({ documents: [
         { kind: 'government_id', fileName: 'id.exe',
@@ -309,4 +316,103 @@ describe('KYB verification gate (SQLite, dev auth)', () => {
     expect(actions).toContain('kyb.document_viewed')
     expect(actions).toContain('kyb.report')
   })
+
+  it('consent recorded; purge 30d after final decision keeps metadata only', async () => {
+    const db = await getDb()
+    const mine = await repo.getVerification(db, ownerId)
+    expect(mine?.consentAt).toBeTruthy()
+    expect(mine?.consentVersion).toBe(repo.KYB_CONSENT_VERSION)
+
+    const makeSeller = async (email: string) => {
+      const u = await repo.upsertSellerUser(db, {
+        email, authProvider: 'dev', authSubject: `local-dev:${email}` })
+      await repo.submitVerification(db, u.id, {
+        ownerFullName: 'Test Owner', phone: '+2348031234567',
+        businessName: 'Test Biz', address: '1 Market Road, Kaduna',
+        category: 'fabrics', bankAccountName: 'Test Owner',
+        evidenceType: 'cac', consent: true,
+        documents: [
+          { kind: 'government_id', fileName: 'id.jpg', mimeType: 'image/jpeg',
+            sizeBytes: 10, dataUrl: 'data:image/jpeg;base64,AAAA' },
+          { kind: 'cac_certificate', fileName: 'cac.jpg', mimeType: 'image/jpeg',
+            sizeBytes: 10, dataUrl: 'data:image/jpeg;base64,BBBB' },
+        ],
+      })
+      return u.id
+    }
+    const backdate = async (id: string, days: number) => {
+      const when = new Date(Date.now() - days * 86400_000).toISOString()
+      await db.query(
+        'UPDATE seller_verifications SET "decidedAt" = ?, "reviewedAt" = ? WHERE "ownerId" = ?',
+        [when, when, id])
+    }
+
+    // Final approval 31 days ago -> images purged, metadata retained.
+    const approvedId = await makeSeller('kyb-purge@test.local')
+    await repo.reviewVerification(db, 'biznaajih@gmail.com', approvedId, 'approve', null)
+    await backdate(approvedId, 31)
+    let purged = await repo.purgeExpiredVerificationDocuments(db)
+    expect(purged.documents).toBeGreaterThanOrEqual(2)
+    expect(await repo.listVerificationDocuments(db, approvedId)).toHaveLength(0)
+    const after = await repo.getVerification(db, approvedId)
+    expect(after?.status).toBe('verified')
+    expect(after?.documentsDeletedAt).toBeTruthy()
+    expect(after?.documentKinds).toContain('government_id')
+    expect(after?.consentVersion).toBe(repo.KYB_CONSENT_VERSION)
+    expect(after?.reviewedBy).toBe('biznaajih@gmail.com')
+    // Idempotent second run purges nothing for this seller.
+    purged = await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, approvedId)).toHaveLength(0)
+
+    // Pending and request-clearer-docs are never purged.
+    const pendingId = await makeSeller('kyb-pending@test.local')
+    await backdate(pendingId, 60)
+    const clearerId = await makeSeller('kyb-clearer@test.local')
+    await repo.reviewVerification(db, 'biznaajih@gmail.com', clearerId,
+      'request_documents', 'Blurry ID')
+    const clearer = await repo.getVerification(db, clearerId)
+    expect(clearer?.status).toBe('rejected')
+    expect(clearer?.decidedAt).toBeNull()
+    await db.query(
+      'UPDATE seller_verifications SET "reviewedAt" = ? WHERE "ownerId" = ?',
+      [new Date(Date.now() - 60 * 86400_000).toISOString(), clearerId])
+    await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, pendingId)).toHaveLength(2)
+    expect(await repo.listVerificationDocuments(db, clearerId)).toHaveLength(2)
+
+    // Frozen / legal hold blocks purge; clock restarts at unfreeze.
+    const frozenId = await makeSeller('kyb-frozen@test.local')
+    await repo.reviewVerification(db, 'biznaajih@gmail.com', frozenId, 'approve', null)
+    await backdate(frozenId, 31)
+    await repo.freezeSeller(db, 'biznaajih@gmail.com', frozenId, 'Fraud review')
+    await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, frozenId)).toHaveLength(2)
+    await repo.unfreezeSeller(db, 'biznaajih@gmail.com', frozenId)
+    await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, frozenId)).toHaveLength(2)
+    await repo.purgeExpiredVerificationDocuments(
+      db, new Date(Date.now() + 31 * 86400_000))
+    expect(await repo.listVerificationDocuments(db, frozenId)).toHaveLength(0)
+
+    // Open report holds purge; reviewing it restarts the 30-day clock.
+    const reportedId = await makeSeller('kyb-reported@test.local')
+    await repo.reviewVerification(db, 'biznaajih@gmail.com', reportedId, 'approve', null)
+    await backdate(reportedId, 31)
+    const report = await repo.createBusinessReport(db, {
+      ownerId: reportedId, invoiceId: null, source: 'invoice',
+      category: 'fraud', message: 'Paid and goods never arrived here.',
+      reporterContact: null, ipHash: null })
+    await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, reportedId)).toHaveLength(2)
+    await repo.reviewBusinessReport(db, 'biznaajih@gmail.com', report.id)
+    await repo.purgeExpiredVerificationDocuments(db)
+    expect(await repo.listVerificationDocuments(db, reportedId)).toHaveLength(2)
+    await repo.purgeExpiredVerificationDocuments(
+      db, new Date(Date.now() + 31 * 86400_000))
+    expect(await repo.listVerificationDocuments(db, reportedId)).toHaveLength(0)
+
+    const actions = (await repo.listKybAudit(db, 200)).map((a) => a.action)
+    expect(actions).toContain('kyb.documents_purged')
+  })
+
 })

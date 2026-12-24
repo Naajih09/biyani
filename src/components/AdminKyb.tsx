@@ -67,7 +67,9 @@ export default function AdminKyb() {
         public invoice/receipt/proof sharing and the Verified Business badge.
         Check: owner ID name, CAC or shop evidence, address, and that the bank
         account name matches the owner/business. Freezing disables all public
-        links immediately.
+        links immediately. Document images auto-delete 30 days after a final
+        approve/reject decision (held while frozen or a report is open);
+        verification metadata and audit log are kept.
       </p>
       {error && <p role="alert" className="mt-3 rounded-2xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{error}</p>}
       {note && <p role="status" className="mt-3 rounded-2xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{note}</p>}
@@ -123,6 +125,14 @@ export default function AdminKyb() {
               <div><dt className="text-xs text-[#5a655e]">Evidence / submitted</dt>
                 <dd className="font-semibold">{v.evidenceType ?? '—'} · {when(v.submittedAt)}</dd></div>
             </dl>
+            <p className="mt-2 text-xs text-[#5a655e]">
+              Consent: {v.consentAt ? `${when(v.consentAt)} (${v.consentVersion ?? 'recorded'})` : 'not recorded (pre-consent application)'}
+              {' · '}Decided: {when(v.decidedAt)}
+              {' · '}Documents: {v.documentsDeletedAt
+                ? `deleted ${when(v.documentsDeletedAt)} (kinds kept: ${v.documentKinds ?? '—'})`
+                : v.decidedAt ? 'retained until 30 days after decision' : 'retained pending final decision'}
+              {v.legalHoldAt && <> · <strong className="text-rose-700">Legal hold: {v.legalHoldReason ?? when(v.legalHoldAt)}</strong></>}
+            </p>
             {v.reviewNote && <p className="mt-2 text-sm text-[#5a655e]">Note: {v.reviewNote}</p>}
             {v.frozenReason && <p className="mt-2 text-sm font-semibold text-rose-700">Frozen: {v.frozenReason}</p>}
             {v.reportCount > 0 && (

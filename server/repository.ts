@@ -1145,6 +1145,10 @@ export interface VerificationRow {
   bankAccountName: string | null; evidenceType: string | null
   reviewNote: string | null; reviewedBy: string | null
   submittedAt: string | null; reviewedAt: string | null
+  consentAt: string | null; consentVersion: string | null
+  decidedAt: string | null; documentsDeletedAt: string | null
+  documentKinds: string | null
+  legalHoldAt: string | null; legalHoldReason: string | null
   frozenAt: string | null; frozenReason: string | null
   createdAt: string; updatedAt: string
 }
@@ -1171,8 +1175,29 @@ export function verificationView(row: VerificationRow | null) {
     reviewNote: row?.reviewNote ?? null,
     submittedAt: row?.submittedAt ?? null,
     reviewedAt: row?.reviewedAt ?? null,
+    consentAt: row?.consentAt ?? null,
+    consentVersion: row?.consentVersion ?? null,
+    decidedAt: row?.decidedAt ?? null,
+    documentsDeletedAt: row?.documentsDeletedAt ?? null,
+    documentKinds: row?.documentKinds
+      ? row.documentKinds.split(',').filter(Boolean) : [],
+    documentsRetainedUntil: documentsRetainedUntil(row),
+    legalHold: Boolean(row?.legalHoldAt),
     frozenReason: status === 'frozen' ? row?.frozenReason ?? null : null,
   }
+}
+
+export const KYB_CONSENT_VERSION = 'kyb-consent-2026-12-24-v1'
+export const KYB_DOCUMENT_RETENTION_DAYS = 30
+
+/** Date document images become purge-eligible: final decision + 30 days.
+ *  Null while pending / awaiting clearer documents / no final decision. */
+export function documentsRetainedUntil(row: VerificationRow | null): string | null {
+  if (!row?.decidedAt || row.documentsDeletedAt) return null
+  if (row.status !== 'verified' && row.status !== 'rejected') return null
+  const d = new Date(row.decidedAt)
+  if (Number.isNaN(d.getTime())) return null
+  return new Date(d.getTime() + KYB_DOCUMENT_RETENTION_DAYS * 86400_000).toISOString()
 }
 
 export async function getVerification(db: SqlDb, ownerId: string)
@@ -1195,6 +1220,7 @@ export interface VerificationApplicationInput {
   ownerFullName: string; phone: string; businessName: string
   address: string; category: string; bankAccountName: string
   evidenceType: 'cac' | 'alternative'
+  consent: true
   documents: { kind: string; fileName: string; mimeType: string;
     sizeBytes: number; dataUrl: string }[]
 }
@@ -1212,9 +1238,12 @@ export async function submitVerification(db: SqlDb, ownerId: string,
        "ownerFullName" = ?, phone = ?, "businessName" = ?, address = ?,
        category = ?, "bankAccountName" = ?, "evidenceType" = ?,
        "reviewNote" = NULL, "reviewedBy" = NULL, "submittedAt" = ?,
-       "reviewedAt" = NULL, "updatedAt" = ? WHERE id = ?`,
+       "reviewedAt" = NULL, "consentAt" = ?, "consentVersion" = ?,
+       "decidedAt" = NULL, "documentsDeletedAt" = NULL, "documentKinds" = ?,
+       "updatedAt" = ? WHERE id = ?`,
       [input.ownerFullName, input.phone, input.businessName, input.address,
-       input.category, input.bankAccountName, input.evidenceType, ts, ts, id])
+       input.category, input.bankAccountName, input.evidenceType, ts, ts,
+       KYB_CONSENT_VERSION, input.documents.map((d) => d.kind).join(','), ts, id])
     await db.query(
       'DELETE FROM seller_verification_documents WHERE "verificationId" = ?', [id])
   } else {
@@ -1222,11 +1251,13 @@ export async function submitVerification(db: SqlDb, ownerId: string,
     await db.query(
       `INSERT INTO seller_verifications (id, "ownerId", status,
        "ownerFullName", phone, "businessName", address, category,
-       "bankAccountName", "evidenceType", "submittedAt", "createdAt", "updatedAt")
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       "bankAccountName", "evidenceType", "submittedAt", "consentAt",
+       "consentVersion", "documentKinds", "createdAt", "updatedAt")
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, ownerId, input.ownerFullName, input.phone, input.businessName,
        input.address, input.category, input.bankAccountName,
-       input.evidenceType, ts, ts, ts])
+       input.evidenceType, ts, ts, KYB_CONSENT_VERSION,
+       input.documents.map((d) => d.kind).join(','), ts, ts])
   }
   const verificationId = id as string
   for (const doc of input.documents) {
@@ -1238,7 +1269,8 @@ export async function submitVerification(db: SqlDb, ownerId: string,
        doc.sizeBytes, doc.dataUrl, ts])
   }
   await logAudit(db, ownerId, 'kyb.submit', 'verification', verificationId,
-    { evidenceType: input.evidenceType, documents: input.documents.map((d) => d.kind) })
+    { evidenceType: input.evidenceType, documents: input.documents.map((d) => d.kind),
+      consentVersion: KYB_CONSENT_VERSION })
   return (await getVerification(db, ownerId))!
 }
 
@@ -1300,10 +1332,15 @@ export async function reviewVerification(db: SqlDb, actorEmail: string,
   if (!row || row.status === 'frozen') return null
   const status: VerificationStatus = decision === 'approve' ? 'verified' : 'rejected'
   const ts = now()
+  // Only approve/reject are final decisions starting the 30-day document
+  // retention clock. request_documents keeps documents until the seller
+  // resubmits or a final decision is made.
+  const decidedAt = decision === 'request_documents' ? null : ts
   await db.query(
     `UPDATE seller_verifications SET status = ?, "reviewNote" = ?,
-     "reviewedBy" = ?, "reviewedAt" = ?, "updatedAt" = ? WHERE id = ?`,
-    [status, note, normaliseEmail(actorEmail), ts, ts, row.id])
+     "reviewedBy" = ?, "reviewedAt" = ?, "decidedAt" = ?,
+     "documentsDeletedAt" = NULL, "updatedAt" = ? WHERE id = ?`,
+    [status, note, normaliseEmail(actorEmail), ts, decidedAt, ts, row.id])
   await logAudit(db, ownerId, `kyb.${decision}`, 'verification', row.id,
     { actorEmail: normaliseEmail(actorEmail), note })
   return getVerification(db, ownerId)
@@ -1323,15 +1360,17 @@ export async function freezeSeller(db: SqlDb, actorEmail: string,
       await db.query(
         `UPDATE seller_verifications SET "previousStatus" = status,
          status = 'frozen', "frozenAt" = ?, "frozenReason" = ?,
+         "legalHoldAt" = ?, "legalHoldReason" = ?,
          "updatedAt" = ? WHERE id = ?`,
-        [ts, reason, ts, existing.id])
+        [ts, reason, ts, `Frozen: ${reason}`, ts, existing.id])
     }
   } else {
     await db.query(
       `INSERT INTO seller_verifications (id, "ownerId", status,
-       "previousStatus", "frozenAt", "frozenReason", "createdAt", "updatedAt")
-       VALUES (?, ?, 'frozen', 'unverified', ?, ?, ?, ?)`,
-      [randomUUID(), ownerId, ts, reason, ts, ts])
+       "previousStatus", "frozenAt", "frozenReason", "legalHoldAt",
+       "legalHoldReason", "createdAt", "updatedAt")
+       VALUES (?, ?, 'frozen', 'unverified', ?, ?, ?, ?, ?, ?)`,
+      [randomUUID(), ownerId, ts, reason, ts, `Frozen: ${reason}`, ts, ts])
   }
   await logAudit(db, ownerId, 'kyb.freeze', 'verification', existing?.id ?? null,
     { actorEmail: normaliseEmail(actorEmail), reason })
@@ -1343,10 +1382,16 @@ export async function unfreezeSeller(db: SqlDb, actorEmail: string,
   const row = await getVerification(db, ownerId)
   if (!row || row.status !== 'frozen') return null
   const restore = (row.previousStatus ?? 'unverified') as VerificationStatus
+  const ts = now()
+  // Retention clock restarts at unfreeze for final states, so documents
+  // are kept through investigation + 30 days after resolution.
+  const decidedAt = (restore === 'verified' || restore === 'rejected') && row.decidedAt
+    ? ts : row.decidedAt
   await db.query(
     `UPDATE seller_verifications SET status = ?, "previousStatus" = NULL,
-     "frozenAt" = NULL, "frozenReason" = NULL, "updatedAt" = ? WHERE id = ?`,
-    [restore, now(), row.id])
+     "frozenAt" = NULL, "frozenReason" = NULL, "legalHoldAt" = NULL,
+     "legalHoldReason" = NULL, "decidedAt" = ?, "updatedAt" = ? WHERE id = ?`,
+    [restore, decidedAt, ts, row.id])
   await logAudit(db, ownerId, 'kyb.unfreeze', 'verification', row.id,
     { actorEmail: normaliseEmail(actorEmail), restoredTo: restore })
   return getVerification(db, ownerId)
@@ -1419,10 +1464,23 @@ export async function reviewBusinessReport(db: SqlDb, actorEmail: string,
   const rows = await db.query<{ id: string; ownerId: string }>(
     'SELECT id, "ownerId" FROM seller_business_reports WHERE id = ?', [reportId])
   if (!rows[0]) return false
+  const ts = now()
   await db.query(
     `UPDATE seller_business_reports SET status = 'reviewed',
      "reviewedBy" = ?, "reviewedAt" = ? WHERE id = ?`,
-    [normaliseEmail(actorEmail), now(), reportId])
+    [normaliseEmail(actorEmail), ts, reportId])
+  // If that was the last open report and seller is not frozen, restart
+  // the 30-day retention clock from resolution.
+  const open = await db.query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM seller_business_reports
+     WHERE "ownerId" = ? AND status = 'new'`, [rows[0].ownerId])
+  if (Number(open[0]?.n ?? 0) === 0) {
+    await db.query(
+      `UPDATE seller_verifications SET "decidedAt" = ?, "updatedAt" = ?
+       WHERE "ownerId" = ? AND status IN ('verified', 'rejected')
+         AND "decidedAt" IS NOT NULL AND "documentsDeletedAt" IS NULL`,
+      [ts, ts, rows[0].ownerId])
+  }
   await logAudit(db, rows[0].ownerId, 'kyb.report_reviewed', 'business_report',
     reportId, { actorEmail: normaliseEmail(actorEmail) })
   return true
@@ -1435,6 +1493,58 @@ export async function listKybAudit(db: SqlDb, limit = 50) {
      WHERE action LIKE 'kyb.%' ORDER BY "createdAt" DESC LIMIT ?`, [limit])
 }
 
+/**
+ * Auto-delete KYB document images 30 days after a FINAL decision
+ * (approve/reject). Metadata is kept: status, dates, reviewer, document
+ * kinds, consent record, reason and audit log. Never purges pending /
+ * request-clearer-documents (decidedAt NULL), frozen/legal-hold sellers,
+ * or sellers with an open ('new') business report. Idempotent.
+ * Called opportunistically on admin/seller KYB API access and via
+ * scripts/purge-kyb-documents.ts (scheduled-friendly, same API function).
+ */
+export async function purgeExpiredVerificationDocuments(
+  db: SqlDb, at: Date = new Date(),
+): Promise<{ verifications: number; documents: number }> {
+  const cutoff = new Date(
+    at.getTime() - KYB_DOCUMENT_RETENTION_DAYS * 86400_000).toISOString()
+  const candidates = await db.query<VerificationRow>(
+    `SELECT * FROM seller_verifications
+     WHERE status IN ('verified', 'rejected')
+       AND "decidedAt" IS NOT NULL AND "decidedAt" <= ?
+       AND "documentsDeletedAt" IS NULL AND "legalHoldAt" IS NULL
+     ORDER BY "decidedAt" ASC LIMIT 200`, [cutoff])
+  let verifications = 0
+  let documents = 0
+  for (const row of candidates) {
+    const open = await db.query<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM seller_business_reports
+       WHERE "ownerId" = ? AND status = 'new'`, [row.ownerId])
+    if (Number(open[0]?.n ?? 0) > 0) continue // investigation hold
+    const docs = await listVerificationDocuments(db, row.ownerId)
+    if (docs.length === 0) {
+      await db.query(
+        `UPDATE seller_verifications SET "documentsDeletedAt" = ?,
+         "updatedAt" = ? WHERE id = ? AND "documentsDeletedAt" IS NULL`,
+        [at.toISOString(), at.toISOString(), row.id])
+      continue
+    }
+    const kinds = docs.map((d) => d.kind).join(',')
+    await db.query(
+      'DELETE FROM seller_verification_documents WHERE "verificationId" = ?',
+      [row.id])
+    await db.query(
+      `UPDATE seller_verifications SET "documentsDeletedAt" = ?,
+       "documentKinds" = ?, "updatedAt" = ? WHERE id = ?`,
+      [at.toISOString(), kinds, at.toISOString(), row.id])
+    await logAudit(db, row.ownerId, 'kyb.documents_purged', 'verification',
+      row.id, { documents: docs.length, kinds: docs.map((d) => d.kind),
+        decidedAt: row.decidedAt, retentionDays: KYB_DOCUMENT_RETENTION_DAYS })
+    verifications += 1
+    documents += docs.length
+  }
+  return { verifications, documents }
+}
+
 /** Verified sellers who change business name or where customers pay must
  *  be re-reviewed before public sharing resumes (stops badge-then-swap). */
 export async function requireReverification(db: SqlDb, ownerId: string,
@@ -1443,7 +1553,8 @@ export async function requireReverification(db: SqlDb, ownerId: string,
   if (!row || row.status !== 'verified') return false
   await db.query(
     `UPDATE seller_verifications SET status = 'pending',
-     "reviewNote" = ?, "submittedAt" = ?, "updatedAt" = ? WHERE id = ?`,
+     "reviewNote" = ?, "submittedAt" = ?, "decidedAt" = NULL,
+     "updatedAt" = ? WHERE id = ?`,
     [reason, now(), now(), row.id])
   await logAudit(db, ownerId, 'kyb.reverification_required', 'verification',
     row.id, { reason })
