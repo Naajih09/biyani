@@ -751,6 +751,9 @@ export async function getProofPackByToken(db: SqlDb, token: string) {
     'UPDATE seller_proof_packs SET "viewCount" = "viewCount" + 1 WHERE id = ?', [row.id])
     .catch(() => {})
   return {
+    // ownerId/packId are for the router's KYB gate + report route only;
+    // the router strips them from the public response.
+    ownerId: row.ownerId, packId: row.id,
     title: row.title, createdAt: row.createdAt,
     snapshot: JSON.parse(row.snapshot) as ProofPackSnapshot,
   }
@@ -1097,10 +1100,13 @@ export async function exportAccountData(db: SqlDb, ownerId: string, email: strin
     `SELECT i.* FROM seller_sale_items i JOIN seller_sales s ON s.id = i."saleId"
      WHERE s."ownerId" = ?`, [ownerId])
   await logAudit(db, ownerId, 'account.export', 'account', ownerId, {})
+  const verification = await getVerification(db, ownerId).catch(() => null)
   return {
     exportedAt: now(), app: 'biyani', accountEmail: email,
-    note: 'Money in kobo (₦1 = 100 kobo). Receipt photo images and public share tokens are not included.',
+    note: 'Money in kobo (₦1 = 100 kobo). Receipt photo images, verification document images and public share tokens are not included.',
     profile, customers, products, sales, saleItems, expenses,
+    // KYB status metadata only — document images stay admin-private.
+    verification: verification ? verificationView(verification) : verificationView(null),
     dayCloses: closes, receiptPhotoMetadata: photos,
     proofPacks: packs.map(({ token: _t, ...rest }) => rest),
     feedback,
@@ -1120,4 +1126,326 @@ export async function deleteAccount(db: SqlDb, ownerId: string) {
   await db.query('DELETE FROM seller_feedback WHERE "ownerId" = ?', [ownerId]).catch(() => {})
   await db.query('DELETE FROM seller_users WHERE id = ?', [ownerId])
   await logAudit(db, null, 'account.delete', 'account', null, {})
+}
+
+// ---- KYB verification gate (admin-verified trust badge) ----
+// Model: signup + private books/stock/draft invoices stay open. Public
+// money-facing sharing (public invoice/receipt/proof links, payment
+// details, reminders carrying links) requires status 'verified'.
+// Documents live DB-private and are only ever returned to admins.
+
+export type VerificationStatus =
+  | 'unverified' | 'pending' | 'verified' | 'rejected' | 'frozen'
+
+export interface VerificationRow {
+  id: string; ownerId: string; status: VerificationStatus
+  previousStatus: string | null
+  ownerFullName: string | null; phone: string | null
+  businessName: string | null; address: string | null; category: string | null
+  bankAccountName: string | null; evidenceType: string | null
+  reviewNote: string | null; reviewedBy: string | null
+  submittedAt: string | null; reviewedAt: string | null
+  frozenAt: string | null; frozenReason: string | null
+  createdAt: string; updatedAt: string
+}
+
+export interface VerificationDocumentMeta {
+  id: string; kind: string; fileName: string; mimeType: string
+  sizeBytes: number; createdAt: string
+}
+
+/** Seller-safe view: status + what to do next, never document data. */
+export function verificationView(row: VerificationRow | null) {
+  const status: VerificationStatus = row?.status ?? 'unverified'
+  return {
+    status,
+    verified: status === 'verified',
+    canSharePublicly: status === 'verified',
+    ownerFullName: row?.ownerFullName ?? null,
+    phone: row?.phone ?? null,
+    businessName: row?.businessName ?? null,
+    address: row?.address ?? null,
+    category: row?.category ?? null,
+    bankAccountName: row?.bankAccountName ?? null,
+    evidenceType: row?.evidenceType ?? null,
+    reviewNote: row?.reviewNote ?? null,
+    submittedAt: row?.submittedAt ?? null,
+    reviewedAt: row?.reviewedAt ?? null,
+    frozenReason: status === 'frozen' ? row?.frozenReason ?? null : null,
+  }
+}
+
+export async function getVerification(db: SqlDb, ownerId: string)
+  : Promise<VerificationRow | null> {
+  const rows = await db.query<VerificationRow>(
+    'SELECT * FROM seller_verifications WHERE "ownerId" = ?', [ownerId])
+  return rows[0] ?? null
+}
+
+export async function verificationStatus(db: SqlDb, ownerId: string)
+  : Promise<VerificationStatus> {
+  return (await getVerification(db, ownerId))?.status ?? 'unverified'
+}
+
+export async function isVerifiedSeller(db: SqlDb, ownerId: string): Promise<boolean> {
+  return (await verificationStatus(db, ownerId)) === 'verified'
+}
+
+export interface VerificationApplicationInput {
+  ownerFullName: string; phone: string; businessName: string
+  address: string; category: string; bankAccountName: string
+  evidenceType: 'cac' | 'alternative'
+  documents: { kind: string; fileName: string; mimeType: string;
+    sizeBytes: number; dataUrl: string }[]
+}
+
+/** Submit / resubmit. Blocked while verified or frozen (router enforces);
+ *  replaces previous documents so stale ID copies are not kept. */
+export async function submitVerification(db: SqlDb, ownerId: string,
+  input: VerificationApplicationInput): Promise<VerificationRow> {
+  const existing = await getVerification(db, ownerId)
+  const ts = now()
+  let id = existing?.id
+  if (existing) {
+    await db.query(
+      `UPDATE seller_verifications SET status = 'pending', "previousStatus" = NULL,
+       "ownerFullName" = ?, phone = ?, "businessName" = ?, address = ?,
+       category = ?, "bankAccountName" = ?, "evidenceType" = ?,
+       "reviewNote" = NULL, "reviewedBy" = NULL, "submittedAt" = ?,
+       "reviewedAt" = NULL, "updatedAt" = ? WHERE id = ?`,
+      [input.ownerFullName, input.phone, input.businessName, input.address,
+       input.category, input.bankAccountName, input.evidenceType, ts, ts, id])
+    await db.query(
+      'DELETE FROM seller_verification_documents WHERE "verificationId" = ?', [id])
+  } else {
+    id = randomUUID()
+    await db.query(
+      `INSERT INTO seller_verifications (id, "ownerId", status,
+       "ownerFullName", phone, "businessName", address, category,
+       "bankAccountName", "evidenceType", "submittedAt", "createdAt", "updatedAt")
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, ownerId, input.ownerFullName, input.phone, input.businessName,
+       input.address, input.category, input.bankAccountName,
+       input.evidenceType, ts, ts, ts])
+  }
+  const verificationId = id as string
+  for (const doc of input.documents) {
+    await db.query(
+      `INSERT INTO seller_verification_documents
+       (id, "verificationId", "ownerId", kind, "fileName", "mimeType",
+        "sizeBytes", "dataUrl", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [randomUUID(), verificationId, ownerId, doc.kind, doc.fileName, doc.mimeType,
+       doc.sizeBytes, doc.dataUrl, ts])
+  }
+  await logAudit(db, ownerId, 'kyb.submit', 'verification', verificationId,
+    { evidenceType: input.evidenceType, documents: input.documents.map((d) => d.kind) })
+  return (await getVerification(db, ownerId))!
+}
+
+export async function listVerificationDocuments(db: SqlDb, ownerId: string)
+  : Promise<VerificationDocumentMeta[]> {
+  const rows = await db.query<VerificationDocumentMeta>(
+    `SELECT id, kind, "fileName", "mimeType", "sizeBytes", "createdAt"
+     FROM seller_verification_documents WHERE "ownerId" = ?
+     ORDER BY "createdAt" ASC`, [ownerId])
+  return rows.map((r) => ({ ...r, sizeBytes: Number(r.sizeBytes) }))
+}
+
+/** Document bytes — ADMIN ONLY. Router must check admin role first. */
+export async function getVerificationDocumentAdmin(db: SqlDb, documentId: string) {
+  const rows = await db.query<VerificationDocumentMeta & {
+    dataUrl: string; ownerId: string
+  }>(
+    `SELECT id, "ownerId", kind, "fileName", "mimeType", "sizeBytes",
+     "dataUrl", "createdAt" FROM seller_verification_documents WHERE id = ?`,
+    [documentId])
+  return rows[0] ? { ...rows[0], sizeBytes: Number(rows[0].sizeBytes) } : null
+}
+
+export interface AdminVerificationRow extends VerificationRow {
+  email: string; profileBusinessName: string | null
+  documents: VerificationDocumentMeta[]; reportCount: number
+}
+
+/** Admin queue: pending first, then frozen/rejected/verified/unverified. */
+export async function listVerificationsAdmin(db: SqlDb): Promise<AdminVerificationRow[]> {
+  const rows = await db.query<VerificationRow & {
+    email: string; profileBusinessName: string | null
+  }>(
+    `SELECT v.*, u.email AS email, p."businessName" AS "profileBusinessName"
+     FROM seller_verifications v
+     JOIN seller_users u ON u.id = v."ownerId"
+     LEFT JOIN seller_profiles p ON p."ownerId" = v."ownerId"
+     ORDER BY CASE v.status WHEN 'pending' THEN 0 WHEN 'frozen' THEN 1
+       WHEN 'rejected' THEN 2 WHEN 'verified' THEN 3 ELSE 4 END,
+       v."submittedAt" ASC, v."updatedAt" DESC
+     LIMIT 200`)
+  const out: AdminVerificationRow[] = []
+  for (const r of rows) {
+    const [documents, reports] = await Promise.all([
+      listVerificationDocuments(db, r.ownerId),
+      db.query<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM seller_business_reports WHERE "ownerId" = ?',
+        [r.ownerId]),
+    ])
+    out.push({ ...r, documents, reportCount: Number(reports[0]?.n ?? 0) })
+  }
+  return out
+}
+
+export async function reviewVerification(db: SqlDb, actorEmail: string,
+  ownerId: string, decision: 'approve' | 'reject' | 'request_documents',
+  note: string | null): Promise<VerificationRow | null> {
+  const row = await getVerification(db, ownerId)
+  if (!row || row.status === 'frozen') return null
+  const status: VerificationStatus = decision === 'approve' ? 'verified' : 'rejected'
+  const ts = now()
+  await db.query(
+    `UPDATE seller_verifications SET status = ?, "reviewNote" = ?,
+     "reviewedBy" = ?, "reviewedAt" = ?, "updatedAt" = ? WHERE id = ?`,
+    [status, note, normaliseEmail(actorEmail), ts, ts, row.id])
+  await logAudit(db, ownerId, `kyb.${decision}`, 'verification', row.id,
+    { actorEmail: normaliseEmail(actorEmail), note })
+  return getVerification(db, ownerId)
+}
+
+/** Freeze any seller (even one who never applied — e.g. from a report).
+ *  Public links stop exposing payment details immediately. */
+export async function freezeSeller(db: SqlDb, actorEmail: string,
+  ownerId: string, reason: string): Promise<VerificationRow | null> {
+  const user = await db.query<{ id: string }>(
+    'SELECT id FROM seller_users WHERE id = ?', [ownerId])
+  if (!user[0]) return null
+  const existing = await getVerification(db, ownerId)
+  const ts = now()
+  if (existing) {
+    if (existing.status !== 'frozen') {
+      await db.query(
+        `UPDATE seller_verifications SET "previousStatus" = status,
+         status = 'frozen', "frozenAt" = ?, "frozenReason" = ?,
+         "updatedAt" = ? WHERE id = ?`,
+        [ts, reason, ts, existing.id])
+    }
+  } else {
+    await db.query(
+      `INSERT INTO seller_verifications (id, "ownerId", status,
+       "previousStatus", "frozenAt", "frozenReason", "createdAt", "updatedAt")
+       VALUES (?, ?, 'frozen', 'unverified', ?, ?, ?, ?)`,
+      [randomUUID(), ownerId, ts, reason, ts, ts])
+  }
+  await logAudit(db, ownerId, 'kyb.freeze', 'verification', existing?.id ?? null,
+    { actorEmail: normaliseEmail(actorEmail), reason })
+  return getVerification(db, ownerId)
+}
+
+export async function unfreezeSeller(db: SqlDb, actorEmail: string,
+  ownerId: string): Promise<VerificationRow | null> {
+  const row = await getVerification(db, ownerId)
+  if (!row || row.status !== 'frozen') return null
+  const restore = (row.previousStatus ?? 'unverified') as VerificationStatus
+  await db.query(
+    `UPDATE seller_verifications SET status = ?, "previousStatus" = NULL,
+     "frozenAt" = NULL, "frozenReason" = NULL, "updatedAt" = ? WHERE id = ?`,
+    [restore, now(), row.id])
+  await logAudit(db, ownerId, 'kyb.unfreeze', 'verification', row.id,
+    { actorEmail: normaliseEmail(actorEmail), restoredTo: restore })
+  return getVerification(db, ownerId)
+}
+
+// ---- Public "Report this business" ----
+
+export interface BusinessReportRow {
+  id: string; ownerId: string; invoiceId: string | null; source: string
+  category: string; message: string; reporterContact: string | null
+  status: string; createdAt: string
+  email?: string; businessName?: string | null; verificationStatus?: string
+}
+
+export async function createBusinessReport(db: SqlDb, input: {
+  ownerId: string; invoiceId: string | null; source: string
+  category: string; message: string; reporterContact: string | null
+  ipHash: string | null
+}): Promise<BusinessReportRow> {
+  const row: BusinessReportRow = {
+    id: randomUUID(), ownerId: input.ownerId, invoiceId: input.invoiceId,
+    source: input.source, category: input.category, message: input.message,
+    reporterContact: input.reporterContact, status: 'new', createdAt: now(),
+  }
+  await db.query(
+    `INSERT INTO seller_business_reports (id, "ownerId", "invoiceId", source,
+     category, message, "reporterContact", status, "ipHash", "createdAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
+    [row.id, row.ownerId, row.invoiceId, row.source, row.category,
+     row.message, row.reporterContact, input.ipHash, row.createdAt])
+  await logAudit(db, input.ownerId, 'kyb.report', 'business_report', row.id,
+    { source: input.source, category: input.category })
+  return row
+}
+
+export async function businessReportSpamCounts(db: SqlDb,
+  ipHash: string | null, ownerId: string) {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const byIp = ipHash
+    ? await db.query<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM seller_business_reports
+         WHERE "ipHash" = ? AND "createdAt" >= ?`, [ipHash, since])
+    : [{ n: 0 }]
+  const bySeller = ipHash
+    ? await db.query<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM seller_business_reports
+         WHERE "ipHash" = ? AND "ownerId" = ? AND "createdAt" >= ?`,
+        [ipHash, ownerId, since])
+    : [{ n: 0 }]
+  return { byIp: Number(byIp[0]?.n ?? 0), bySeller: Number(bySeller[0]?.n ?? 0) }
+}
+
+/** Admin-only: reporter contact is visible here, never publicly. */
+export async function listBusinessReportsAdmin(db: SqlDb, limit = 100)
+  : Promise<BusinessReportRow[]> {
+  return db.query<BusinessReportRow>(
+    `SELECT r.id, r."ownerId", r."invoiceId", r.source, r.category, r.message,
+     r."reporterContact", r.status, r."createdAt", u.email AS email,
+     p."businessName" AS "businessName",
+     COALESCE(v.status, 'unverified') AS "verificationStatus"
+     FROM seller_business_reports r
+     JOIN seller_users u ON u.id = r."ownerId"
+     LEFT JOIN seller_profiles p ON p."ownerId" = r."ownerId"
+     LEFT JOIN seller_verifications v ON v."ownerId" = r."ownerId"
+     ORDER BY r."createdAt" DESC LIMIT ?`, [limit])
+}
+
+export async function reviewBusinessReport(db: SqlDb, actorEmail: string,
+  reportId: string): Promise<boolean> {
+  const rows = await db.query<{ id: string; ownerId: string }>(
+    'SELECT id, "ownerId" FROM seller_business_reports WHERE id = ?', [reportId])
+  if (!rows[0]) return false
+  await db.query(
+    `UPDATE seller_business_reports SET status = 'reviewed',
+     "reviewedBy" = ?, "reviewedAt" = ? WHERE id = ?`,
+    [normaliseEmail(actorEmail), now(), reportId])
+  await logAudit(db, rows[0].ownerId, 'kyb.report_reviewed', 'business_report',
+    reportId, { actorEmail: normaliseEmail(actorEmail) })
+  return true
+}
+
+export async function listKybAudit(db: SqlDb, limit = 50) {
+  return db.query<{ id: string; ownerId: string | null; action: string;
+    detail: string | null; createdAt: string }>(
+    `SELECT id, "ownerId", action, detail, "createdAt" FROM seller_audit_log
+     WHERE action LIKE 'kyb.%' ORDER BY "createdAt" DESC LIMIT ?`, [limit])
+}
+
+/** Verified sellers who change business name or where customers pay must
+ *  be re-reviewed before public sharing resumes (stops badge-then-swap). */
+export async function requireReverification(db: SqlDb, ownerId: string,
+  reason: string): Promise<boolean> {
+  const row = await getVerification(db, ownerId)
+  if (!row || row.status !== 'verified') return false
+  await db.query(
+    `UPDATE seller_verifications SET status = 'pending',
+     "reviewNote" = ?, "submittedAt" = ?, "updatedAt" = ? WHERE id = ?`,
+    [reason, now(), now(), row.id])
+  await logAudit(db, ownerId, 'kyb.reverification_required', 'verification',
+    row.id, { reason })
+  return true
 }

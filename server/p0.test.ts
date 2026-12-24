@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { handleApiRequest } from './router.js'
+import { verifySellerForTests } from './test-helpers.js'
 import { resetDbForTests } from './db.js'
 import { rateLimit, resetRateLimitsForTests } from './rate-limit.js'
 
@@ -32,6 +33,7 @@ describe('P0 trust pass (SQLite, dev auth)', () => {
       accountNumber: '0123456789', accountName: 'P0 Shop', language: 'en',
     }, headers)
     expect(saved.status).toBe(200)
+    await verifySellerForTests('p0@test.local')
   })
 
   it('health reports version and db latency', async () => {

@@ -153,6 +153,44 @@ const TABLES = [
      id TEXT PRIMARY KEY, "ownerId" TEXT, action TEXT NOT NULL,
      entity TEXT, "entityId" TEXT, detail TEXT, "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_audit_log_owner_idx ON seller_audit_log ("ownerId", "createdAt")`,
+  // KYB verification gate: signup/private books stay open, but public
+  // money-facing sharing (invoice/receipt/proof links + payment details)
+  // requires status='verified'. Documents are DB-private (dataUrl, same
+  // pattern as receipt photos), served only to admins — never public URLs.
+  `CREATE TABLE IF NOT EXISTS seller_verifications (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL UNIQUE REFERENCES seller_users(id) ON DELETE CASCADE,
+     status TEXT NOT NULL DEFAULT 'unverified',
+     "previousStatus" TEXT,
+     "ownerFullName" TEXT, phone TEXT, "businessName" TEXT, address TEXT,
+     category TEXT, "bankAccountName" TEXT, "evidenceType" TEXT,
+     "reviewNote" TEXT, "reviewedBy" TEXT,
+     "submittedAt" TEXT, "reviewedAt" TEXT,
+     "frozenAt" TEXT, "frozenReason" TEXT,
+     "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_verifications_status_idx
+     ON seller_verifications (status, "submittedAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_verification_documents (
+     id TEXT PRIMARY KEY,
+     "verificationId" TEXT NOT NULL REFERENCES seller_verifications(id) ON DELETE CASCADE,
+     "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, "fileName" TEXT NOT NULL, "mimeType" TEXT NOT NULL,
+     "sizeBytes" INTEGER NOT NULL, "dataUrl" TEXT NOT NULL,
+     "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_verification_documents_owner_idx
+     ON seller_verification_documents ("ownerId", "createdAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_business_reports (
+     id TEXT PRIMARY KEY,
+     "ownerId" TEXT NOT NULL REFERENCES seller_users(id) ON DELETE CASCADE,
+     "invoiceId" TEXT, source TEXT NOT NULL DEFAULT 'invoice',
+     category TEXT NOT NULL DEFAULT 'other', message TEXT NOT NULL,
+     "reporterContact" TEXT, status TEXT NOT NULL DEFAULT 'new',
+     "ipHash" TEXT, "reviewedBy" TEXT, "reviewedAt" TEXT,
+     "createdAt" TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS seller_business_reports_owner_idx
+     ON seller_business_reports ("ownerId", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS seller_business_reports_ip_idx
+     ON seller_business_reports ("ipHash", "createdAt")`,
   // Seed the one super-admin on every startup (idempotent; also repairs a
   // deleted/demoted seed row so the owner can never be locked out).
   `INSERT INTO seller_admins (email, role, "grantedBy", "createdAt", "updatedAt")

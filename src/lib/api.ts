@@ -49,10 +49,12 @@ export interface Invoice {
     status: 'unpaid' | 'part_paid' | 'paid' | 'overdue' | 'void'
     isOverdue: boolean
   }
-  publicLink: string
-  receiptLink: string
-  whatsapp: { invoice: string; reminder: string; receipt: string }
-  messages: { invoice: string; reminder: string; receipt: string }
+  publicLink: string | null
+  receiptLink: string | null
+  verificationStatus?: VerificationStatus
+  verifiedBusiness?: boolean
+  whatsapp: { invoice: string | null; reminder: string | null; receipt: string | null }
+  messages: { invoice: string | null; reminder: string | null; receipt: string | null }
 }
 
 export interface Product {
@@ -97,8 +99,49 @@ export interface Dashboard {
   debtorsKobo?: number
 }
 
+export type VerificationStatus =
+  | 'unverified' | 'pending' | 'verified' | 'rejected' | 'frozen'
+export interface Verification {
+  status: VerificationStatus
+  verified: boolean
+  canSharePublicly: boolean
+  ownerFullName: string | null
+  phone: string | null
+  businessName: string | null
+  address: string | null
+  category: string | null
+  bankAccountName: string | null
+  evidenceType: string | null
+  reviewNote: string | null
+  submittedAt: string | null
+  reviewedAt: string | null
+  frozenReason: string | null
+}
+export interface VerificationDocumentMeta {
+  id: string; kind: string; fileName: string; mimeType: string
+  sizeBytes: number; createdAt: string
+}
+export interface AdminVerification {
+  id: string; ownerId: string; status: VerificationStatus
+  ownerFullName: string | null; phone: string | null
+  businessName: string | null; address: string | null; category: string | null
+  bankAccountName: string | null; evidenceType: string | null
+  reviewNote: string | null; reviewedBy: string | null
+  submittedAt: string | null; reviewedAt: string | null
+  frozenReason: string | null; createdAt: string; updatedAt: string
+  email: string; profileBusinessName: string | null
+  documents: VerificationDocumentMeta[]; reportCount: number
+}
+export interface BusinessReport {
+  id: string; ownerId: string; invoiceId: string | null; source: string
+  category: string; message: string; reporterContact: string | null
+  status: string; createdAt: string
+  email?: string; businessName?: string | null; verificationStatus?: string
+}
+
 export interface PublicInvoice {
   number: string
+  verifiedBusiness?: boolean
   businessName: string
   sellerWhatsapp: string | null
   customerName: string
@@ -213,7 +256,44 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  me: () => request<{ user: { email: string; name: string | null }; profile: Profile | null }>('/api/me'),
+  me: () => request<{ user: { email: string; name: string | null }; profile: Profile | null;
+    verification: Verification }>('/api/me'),
+  verification: () => request<{ verification: Verification;
+    documents: VerificationDocumentMeta[] }>('/api/verification'),
+  submitVerification: (input: Record<string, unknown>) =>
+    request<{ verification: Verification; message: string }>('/api/verification',
+      { method: 'POST', body: JSON.stringify(input) }),
+  reportBusiness: (kind: 'invoices' | 'receipts' | 'proof', token: string,
+    input: Record<string, unknown>) =>
+    request<{ ok: boolean; message: string }>(`/api/public/${kind}/${token}/report`,
+      { method: 'POST', body: JSON.stringify(input) }),
+  adminVerifications: () => request<{
+    me: { email: string; role: 'super_admin' | 'admin' }
+    verifications: AdminVerification[]; reports: BusinessReport[]
+    audit: { id: string; ownerId: string | null; action: string;
+      detail: string | null; createdAt: string }[]
+  }>('/api/admin/verifications'),
+  adminVerificationDocument: (id: string) =>
+    request<{ document: VerificationDocumentMeta & { dataUrl: string; ownerId: string } }>(
+      `/api/admin/verification-documents/${id}`),
+  reviewVerification: (ownerId: string, decision: string, note: string) =>
+    request<{ verification: Verification }>(
+      `/api/admin/verifications/${ownerId}/review`,
+      { method: 'POST', body: JSON.stringify({ decision, note: note || null }) }),
+  freezeSeller: (ownerId: string, reason: string) =>
+    request<{ verification: Verification }>(
+      `/api/admin/verifications/${ownerId}/freeze`,
+      { method: 'POST', body: JSON.stringify({ reason }) }),
+  unfreezeSeller: (ownerId: string) =>
+    request<{ verification: Verification }>(
+      `/api/admin/verifications/${ownerId}/unfreeze`,
+      { method: 'POST', body: '{}' }),
+  reviewReport: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/reports/${id}/review`,
+      { method: 'POST', body: '{}' }),
+  freezeFromReport: (id: string, reason: string) =>
+    request<{ ok: boolean }>(`/api/admin/reports/${id}/freeze`,
+      { method: 'POST', body: JSON.stringify({ reason }) }),
   saveProfile: (input: Record<string, unknown>) =>
     request<{ profile: Profile }>('/api/profile', { method: 'PUT', body: JSON.stringify(input) }),
   dashboard: () => request<Dashboard>('/api/dashboard'),
@@ -271,6 +351,7 @@ export const api = {
   deleteReceiptPhoto: (id: string) =>
     request<{ ok: boolean }>(`/api/receipts/${id}`, { method: 'DELETE' }),
   proof: () => request<{ snapshot: ProofSnapshot; credit: CreditReadiness; margins: ProductMargin[];
+    verification?: Verification;
     packs: ProofPackMeta[]; dailySummary: { message: string; whatsappShare: string } }>('/api/proof'),
   createProofPack: (title?: string) =>
     request<{ pack: ProofPackMeta & { snapshot: ProofSnapshot } }>('/api/proof-packs',
@@ -280,7 +361,8 @@ export const api = {
   suggestPrice: (input: Record<string, unknown>) =>
     request<{ suggestion: PriceSuggestion }>('/api/pricing/suggest', { method: 'POST', body: JSON.stringify(input) }),
   publicProof: (token: string) =>
-    request<{ title: string | null; createdAt: string; snapshot: ProofSnapshot }>(`/api/public/proof/${token}`),
+    request<{ title: string | null; createdAt: string; snapshot: ProofSnapshot;
+      verifiedBusiness?: boolean }>(`/api/public/proof/${token}`),
   submitFeedback: (input: {
     name: string | null; rating: number | null; category: string
     message: string; website: string; startedAt: number

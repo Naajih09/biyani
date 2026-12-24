@@ -6,6 +6,7 @@ import {
 } from '../shared/money.js'
 import { invoiceMessage, receiptMessage, reminderMessage } from '../shared/templates.js'
 import { checkAlert } from '../shared/alert.js'
+import { verifySellerForTests } from './test-helpers.js'
 
 describe('money math (integer kobo)', () => {
   it('converts and formats naira', () => {
@@ -128,6 +129,8 @@ describe('API end-to-end (SQLite, dev auth)', () => {
       language: 'pcm',
     }, headers)
     expect(saved.status).toBe(200)
+    // KYB: public sharing requires admin verification (see kyb.test.ts).
+    await verifySellerForTests('seller@test.local')
   })
 
   it('creates invoice with token links and WhatsApp message', async () => {

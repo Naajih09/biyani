@@ -45,6 +45,7 @@ const FAQS = [
   { q: 'What does it cost?', a: 'Biyani is free for everyone until February 2027 — no card needed. From February 2027, monthly charging begins (Pro ₦5,000/month, with proof packs, advanced books and priority support). We will tell you clearly before any charge, and you can export your data any time.' },
   { q: 'Can I talk instead of typing?', a: 'Yes. On the New invoice and Books screens, tap “Say the sale” and speak — Biyani turns your voice into a reviewable draft using your browser’s speech recognition (best in Chrome on Android). Biyani never records or uploads your audio; only the text reaches us, same as typing.' },
   { q: 'Is my business data private?', a: 'Yes. Your records are private to your account, public invoice links use unguessable tokens, and proof packs can be revoked instantly.' },
+  { q: 'Do I need verification to use Biyani?', a: 'You can sign up and use books, stock and draft invoices immediately. To share public invoice/receipt links, payment details or proof packs, Biyani admin first verifies your business (owner ID plus CAC, or shop evidence). Verified businesses carry a Verified Business badge — it protects customers and your brand from fake businesses. Documents stay private, admin-only.' },
 ]
 
 function useReveal() {

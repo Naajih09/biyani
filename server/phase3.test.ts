@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { resetDbForTests } from './db.js'
 import { handleApiRequest } from './router.js'
+import { verifySellerForTests } from './test-helpers.js'
 import {
   buildProofPack, creditReadiness, dailySummaryMessage, productMargins,
   proofShareMessage, suggestPrice, waShareLink, type ProofData,
@@ -122,6 +123,7 @@ describe('phase 3 API (SQLite, dev auth)', () => {
       businessName: 'Phase3 Shop', whatsapp: '08031234567', bankName: 'GTBank',
       accountNumber: '0123456789', accountName: 'P3', language: 'en',
     }, headers)
+    await verifySellerForTests('phase3@test.local')
     await handleApiRequest('POST', '/api/products', {
       name: 'Oil', unit: 'litre', costNaira: 2900, sellNaira: 3000, stockQty: 10, lowStockThreshold: 2,
     }, headers)

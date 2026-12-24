@@ -210,6 +210,48 @@ npm run seed:demo      # optional labelled demo data
   (`seller_proof_packs`, RLS on); `server/db.ts` also creates it on startup,
   so deploy alone applies it. Still 1 serverless function.
 
+## KYB verification gate (2026-12-24)
+
+Trust model (after fintech feedback that a disclaimer will not save the
+brand if a fake business defrauds through a Biyani invoice):
+
+- **Open:** signup, private books/stock/profit, draft invoices, payments
+  recording, private credit-readiness preview.
+- **Gated server-side until admin-verified:** public invoice/receipt/proof
+  links, payment details on public pages, WhatsApp invoice/reminder/
+  receipt messages carrying links, proof-pack creation/sharing. Existing
+  links for unverified/pending/rejected/frozen sellers return a 403
+  notice with no payment details.
+- **Application** (Business tab): owner name/phone, business
+  name/address/category, bank account name + attestation it matches
+  owner/business, government ID, plus CAC certificate OR shop photo +
+  utility bill/market association letter. Each document ≤1.5MB, total
+  ≤4MB, JPEG/PNG/WebP/PDF.
+- **Documents are DB-private** (`seller_verification_documents.dataUrl`,
+  same pattern as receipt photos; no Supabase Storage bucket needed),
+  returned only via `GET /api/admin/verification-documents/:id` to DB
+  admins, view audit-logged. Resubmission replaces old documents.
+- **Admin** (`/admin` → Business verification): pending queue, document
+  view, approve / reject / request clearer docs (reason required),
+  freeze/unfreeze, business reports with freeze-from-report, KYB audit
+  log. Only DB admins; super-admin rules unchanged.
+- **Badge:** Verified Business on public invoice/receipt/proof pages.
+- **Reports:** "Report this business" on public pages (including gated
+  links), rate-limited (5/min/IP + DB hourly caps), reporter contact
+  admin-only.
+- **Badge-then-swap guard:** changing business name or payment details
+  after verification returns the seller to `pending` and pauses public
+  sharing until re-review.
+- **Existing users:** not locked out of private use; in-app banner +
+  Business tab prompts verification before next public sharing.
+- Migration `supabase/migrations/20261224000011_biyani_kyb.sql`;
+  `server/db.ts` also creates tables idempotently on startup, so deploy
+  applies it to live Supabase. No manual bucket/env step.
+- Known limits: manual review does not scale forever (add reviewer
+  capacity / automated checks later); documents in Postgres dataUrls
+  should move to private object storage before large volume; KYB
+  translations need native-speaker review like the rest of the app.
+
 ## Go-live steps remaining
 
 1. Create GitHub repo (e.g. `Naajih09/biyani`) and push this folder.

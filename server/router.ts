@@ -102,6 +102,53 @@ const adminGrantSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
 })
 
+// KYB application. Documents arrive as data URLs (same private DB pattern
+// as receipt photos), size/type limited here and re-checked in the route.
+const verificationDocumentSchema = z.object({
+  kind: z.enum(['government_id', 'cac_certificate', 'shop_photo',
+    'utility_bill', 'association_letter']),
+  fileName: z.string().trim().min(1).max(200),
+  dataUrl: z.string().max(2_200_000).regex(
+    /^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/,
+    'Upload a JPEG, PNG, WebP or PDF document'),
+})
+const verificationSchema = z.object({
+  ownerFullName: z.string().trim().min(3).max(120),
+  phone: z.string().trim().min(7).max(20),
+  businessName: z.string().trim().min(2).max(120),
+  address: z.string().trim().min(5).max(300),
+  category: z.string().trim().min(2).max(80),
+  bankAccountName: z.string().trim().min(3).max(120),
+  bankNameMatches: z.literal(true, {
+    message: 'Confirm the bank account name matches you or your business',
+  }),
+  evidenceType: z.enum(['cac', 'alternative']),
+  documents: z.array(verificationDocumentSchema).min(2).max(4),
+})
+const reviewSchema = z.object({
+  decision: z.enum(['approve', 'reject', 'request_documents']),
+  note: z.string().trim().max(500).optional().nullable(),
+})
+const freezeSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+})
+const reportSchema = z.object({
+  category: z.enum(['fraud', 'fake_business', 'paid_no_goods',
+    'impersonation', 'other']).default('other'),
+  message: z.string().trim().min(10).max(1000),
+  reporterContact: z.string().trim().max(120).optional().nullable(),
+  website: z.string().max(200).optional().default(''), // honeypot
+})
+
+export const KYB_GATE_MESSAGE =
+  'Business verification is required before sharing public invoice, receipt or proof-pack links. Your books and draft invoices stay private and usable.'
+
+function gateError(status: repo.VerificationStatus): HttpError {
+  return new HttpError(403, status === 'frozen'
+    ? 'This business account is frozen by Biyani admin. Public links are disabled. Contact support@biyani.com.ng.'
+    : KYB_GATE_MESSAGE)
+}
+
 const paymentSchema = z.object({
   amountNaira: z.number().positive().max(1_000_000_000),
   method: z.enum(['transfer', 'cash', 'pos', 'payment_link', 'other']).default('transfer'),
@@ -121,7 +168,8 @@ function appOrigin(headers: Record<string, string | string[] | undefined>): stri
   return CANONICAL_ORIGIN
 }
 
-function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, origin: string) {
+function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, origin: string,
+  verificationStatus: repo.VerificationStatus = 'unverified') {
   const lang = (profile?.language ?? 'en') as Lang
   const ctx = {
     businessName: profile?.businessName ?? 'Seller',
@@ -133,29 +181,37 @@ function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, or
     dueDate: inv.dueDate,
     link: `${origin}/i/${inv.publicToken}`,
   }
+  // KYB gate (server-side): unverified/frozen sellers keep private invoice
+  // records, but the API does not hand out shareable public links or
+  // WhatsApp messages carrying them until admin verification approves.
+  const canShare = verificationStatus === 'verified'
+  const { publicToken: _pt, receiptToken: _rt, ...privateInv } = inv
   return {
-    ...inv,
-    publicLink: ctx.link,
-    receiptLink: `${origin}/r/${inv.receiptToken}`,
-    whatsapp: {
+    ...(canShare ? inv : privateInv),
+    verificationStatus,
+    verifiedBusiness: canShare,
+    publicLink: canShare ? ctx.link : null,
+    receiptLink: canShare ? `${origin}/r/${inv.receiptToken}` : null,
+    whatsapp: canShare ? {
       invoice: waLink(inv.customer.whatsapp, invoiceMessage(ctx, lang)),
       reminder: waLink(inv.customer.whatsapp, reminderMessage(ctx, lang)),
       receipt: waLink(
         inv.customer.whatsapp,
         receiptMessage({ ...ctx, link: `${origin}/r/${inv.receiptToken}` }, lang),
       ),
-    },
-    messages: {
+    } : { invoice: null, reminder: null, receipt: null },
+    messages: canShare ? {
       invoice: invoiceMessage(ctx, lang),
       reminder: reminderMessage(ctx, lang),
       receipt: receiptMessage({ ...ctx, link: `${origin}/r/${inv.receiptToken}` }, lang),
-    },
+    } : { invoice: null, reminder: null, receipt: null },
   }
 }
 
 function publicView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null) {
   return {
     number: inv.number,
+    verifiedBusiness: true,
     businessName: profile?.businessName ?? 'Seller',
     sellerWhatsapp: profile?.whatsapp ?? null,
     customerName: inv.customer.name,
@@ -234,7 +290,9 @@ async function route(
   // Rate limits (per instance; see rate-limit.ts). Public token pages and
   // feedback are the abuse surface; AI endpoints cost money per call.
   const limitFor = (): [string, number] =>
-    path.startsWith('/api/public/') ? [`public:${ip}`, 120]
+    /^\/api\/public\/(invoices|receipts|proof)\/[^/]+\/report$/.test(path) ? [`report:${ip}`, 5]
+    : path === '/api/verification' && method === 'POST' ? [`verify:${ip}`, 10]
+    : path.startsWith('/api/public/') ? [`public:${ip}`, 120]
     : path === '/api/feedback' ? [`feedback:${ip}`, 10]
     : path === '/api/ai/invoice-draft' || path === '/api/receipts/extract' ? [`ai:${ip}`, 20]
     : [`api:${ip}`, 600]
@@ -242,24 +300,51 @@ async function route(
   if (!rateLimit(limitKey, limitMax))
     throw new HttpError(429, 'Too many requests — please wait a minute and try again')
 
-  // Public token routes (no auth).
+  // Public token routes (no auth). KYB gate: only admin-verified sellers
+  // expose public documents/payment details. Unverified, pending,
+  // rejected and frozen sellers get a notice with no sensitive data, so
+  // links shared before this gate (or before a freeze) stop working.
+  const publicGate = async (ownerId: string, businessName: string | null) => {
+    const status = await repo.verificationStatus(await getDb(), ownerId)
+    if (status === 'verified') return null
+    return {
+      status: 403,
+      body: {
+        error: status === 'frozen'
+          ? 'This link is not available. Do not pay using payment details from this link. If you believe this is fraud, report this business below.'
+          : 'This business has not completed Biyani verification, so this link cannot show invoice or payment details. Do not pay using details from this link until the seller is verified.',
+        code: status === 'frozen' ? 'seller_frozen' : 'verification_required',
+        verificationStatus: status,
+        verifiedBusiness: false,
+        businessName,
+        reportable: true,
+      },
+    } as ApiResult
+  }
+
   const publicInvoice = path.match(/^\/api\/public\/invoices\/([^/]+)$/)
   if (method === 'GET' && publicInvoice) {
     const db = await getDb()
     const inv = await repo.getInvoiceByToken(db, decodeURIComponent(publicInvoice[1]), 'publicToken')
     if (!inv) throw new HttpError(404, 'Invoice not found')
-    return { status: 200, body: publicView(inv, await repo.getProfile(db, inv.ownerId)) }
+    const profile = await repo.getProfile(db, inv.ownerId)
+    const gated = await publicGate(inv.ownerId, profile?.businessName ?? null)
+    if (gated) return gated
+    return { status: 200, body: publicView(inv, profile) }
   }
   const publicReceipt = path.match(/^\/api\/public\/receipts\/([^/]+)$/)
   if (method === 'GET' && publicReceipt) {
     const db = await getDb()
     const inv = await repo.getInvoiceByToken(db, decodeURIComponent(publicReceipt[1]), 'receiptToken')
     if (!inv) throw new HttpError(404, 'Receipt not found')
+    const profile = await repo.getProfile(db, inv.ownerId)
+    const gated = await publicGate(inv.ownerId, profile?.businessName ?? null)
+    if (gated) return gated
     if (inv.voidedAt) throw new HttpError(409, 'This invoice was cancelled by the seller')
     if (inv.math.balanceKobo > 0) throw new HttpError(409, 'Receipt is issued when fully paid')
     return {
       status: 200,
-      body: { ...publicView(inv, await repo.getProfile(db, inv.ownerId)), stamped: 'PAID IN FULL' },
+      body: { ...publicView(inv, profile), stamped: 'PAID IN FULL' },
     }
   }
 
@@ -268,7 +353,49 @@ async function route(
     const db = await getDb()
     const pack = await repo.getProofPackByToken(db, decodeURIComponent(publicProof[1]))
     if (!pack) throw new HttpError(404, 'Proof pack not found or sharing was turned off')
-    return { status: 200, body: pack }
+    const gated = await publicGate(pack.ownerId, pack.snapshot.businessName ?? null)
+    if (gated) return gated
+    const { ownerId: _ownerId, packId: _packId, ...publicPack } = pack
+    return { status: 200, body: { ...publicPack, verifiedBusiness: true } }
+  }
+
+  // "Report this business" — works on gated links too (that is when it
+  // matters most). Rate-limited per IP + DB hourly caps; reporter contact
+  // is admin-only and never returned publicly.
+  const reportMatch = path.match(/^\/api\/public\/(invoices|receipts|proof)\/([^/]+)\/report$/)
+  if (method === 'POST' && reportMatch) {
+    const input = reportSchema.parse(body)
+    if (input.website) return { status: 201, body: { ok: true } } // bot honeypot
+    if ((input.message.match(/https?:\/\//gi) ?? []).length > 2)
+      throw new HttpError(400, 'Please remove extra links and try again')
+    const db = await getDb()
+    const token = decodeURIComponent(reportMatch[2])
+    let ownerId: string | null = null
+    let invoiceId: string | null = null
+    if (reportMatch[1] === 'proof') {
+      const pack = await repo.getProofPackByToken(db, token)
+      ownerId = pack?.ownerId ?? null
+    } else {
+      const inv = await repo.getInvoiceByToken(db, token,
+        reportMatch[1] === 'receipts' ? 'receiptToken' : 'publicToken')
+      ownerId = inv?.ownerId ?? null
+      invoiceId = inv?.id ?? null
+    }
+    if (!ownerId) throw new HttpError(404, 'Business not found')
+    const ipHash = ip && ip !== 'unknown'
+      ? createHash('sha256').update(ip).digest('hex') : null
+    const counts = await repo.businessReportSpamCounts(db, ipHash, ownerId)
+    if (counts.byIp >= 5 || counts.bySeller >= 3)
+      throw new HttpError(429, 'Too many reports from this connection — please try again in an hour')
+    await repo.createBusinessReport(db, {
+      ownerId, invoiceId,
+      source: reportMatch[1] === 'proof' ? 'proof'
+        : reportMatch[1] === 'receipts' ? 'receipt' : 'invoice',
+      category: input.category, message: input.message,
+      reporterContact: input.reporterContact?.trim() || null, ipHash,
+    })
+    return { status: 201, body: { ok: true,
+      message: 'Thank you. Biyani admin will review this report. If you already paid, also contact your bank immediately.' } }
   }
 
   // Public feedback submission (landing page). Spam-guarded: honeypot,
@@ -353,6 +480,63 @@ async function route(
         throw new HttpError(404, 'That email is not an admin')
       return { status: 200, body: { ok: true, revoked: target } }
     }
+    // ---- KYB review queue + reports (admin only, audit-logged) ----
+    if (method === 'GET' && path === '/api/admin/verifications') {
+      const [verifications, reports, audit] = await Promise.all([
+        repo.listVerificationsAdmin(db),
+        repo.listBusinessReportsAdmin(db),
+        repo.listKybAudit(db),
+      ])
+      return { status: 200, body: { me, verifications, reports, audit } }
+    }
+    const docMatch = path.match(/^\/api\/admin\/verification-documents\/([^/]+)$/)
+    if (method === 'GET' && docMatch) {
+      const doc = await repo.getVerificationDocumentAdmin(db, docMatch[1])
+      if (!doc) throw new HttpError(404, 'Document not found')
+      await repo.logAudit(db, doc.ownerId, 'kyb.document_viewed',
+        'verification_document', doc.id, { actorEmail: me.email, kind: doc.kind })
+      return { status: 200, body: { document: doc } }
+    }
+    const reviewMatch = path.match(/^\/api\/admin\/verifications\/([^/]+)\/review$/)
+    if (method === 'POST' && reviewMatch) {
+      const input = reviewSchema.parse(body)
+      if (input.decision !== 'approve' && !(input.note && input.note.length >= 3))
+        throw new HttpError(400, 'Give the seller a reason so they know what to fix')
+      const updated = await repo.reviewVerification(db, user.email,
+        reviewMatch[1], input.decision, input.note?.trim() || null)
+      if (!updated) throw new HttpError(404, 'Verification application not found or seller is frozen')
+      return { status: 200, body: { verification: repo.verificationView(updated) } }
+    }
+    const freezeMatch = path.match(/^\/api\/admin\/verifications\/([^/]+)\/freeze$/)
+    if (method === 'POST' && freezeMatch) {
+      const input = freezeSchema.parse(body)
+      const updated = await repo.freezeSeller(db, user.email, freezeMatch[1], input.reason)
+      if (!updated) throw new HttpError(404, 'Seller not found')
+      return { status: 200, body: { verification: repo.verificationView(updated) } }
+    }
+    const unfreezeMatch = path.match(/^\/api\/admin\/verifications\/([^/]+)\/unfreeze$/)
+    if (method === 'POST' && unfreezeMatch) {
+      const updated = await repo.unfreezeSeller(db, user.email, unfreezeMatch[1])
+      if (!updated) throw new HttpError(404, 'Seller is not frozen')
+      return { status: 200, body: { verification: repo.verificationView(updated) } }
+    }
+    const reportReviewMatch = path.match(/^\/api\/admin\/reports\/([^/]+)\/review$/)
+    if (method === 'POST' && reportReviewMatch) {
+      if (!(await repo.reviewBusinessReport(db, user.email, reportReviewMatch[1])))
+        throw new HttpError(404, 'Report not found')
+      return { status: 200, body: { ok: true } }
+    }
+    const reportFreezeMatch = path.match(/^\/api\/admin\/reports\/([^/]+)\/freeze$/)
+    if (method === 'POST' && reportFreezeMatch) {
+      const input = freezeSchema.parse(body)
+      const reports = await repo.listBusinessReportsAdmin(db, 500)
+      const report = reports.find((r) => r.id === reportFreezeMatch[1])
+      if (!report) throw new HttpError(404, 'Report not found')
+      const updated = await repo.freezeSeller(db, user.email, report.ownerId, input.reason)
+      await repo.reviewBusinessReport(db, user.email, report.id)
+      return { status: 200, body: { ok: true,
+        verification: updated ? repo.verificationView(updated) : null } }
+    }
     if (method !== 'GET' || path !== '/api/admin/feedback')
       throw new HttpError(404, 'Not found')
     // GET /api/admin/feedback falls through to the inbox below.
@@ -375,9 +559,59 @@ async function route(
     }
   }
   const profile = await repo.getProfile(db, user.id)
+  const verificationRow = await repo.getVerification(db, user.id).catch(() => null)
+  const vStatus: repo.VerificationStatus = verificationRow?.status ?? 'unverified'
 
   if (method === 'GET' && path === '/api/me')
-    return { status: 200, body: { user: { email: user.email, name: user.name }, profile } }
+    return { status: 200, body: { user: { email: user.email, name: user.name }, profile,
+      verification: repo.verificationView(verificationRow) } }
+
+  // KYB application: available before/without a business profile so
+  // verification never blocks signup or private books use.
+  if (method === 'GET' && path === '/api/verification') {
+    const documents = await repo.listVerificationDocuments(db, user.id)
+    return { status: 200, body: {
+      verification: repo.verificationView(verificationRow), documents } }
+  }
+  if (method === 'POST' && path === '/api/verification') {
+    if (vStatus === 'verified')
+      throw new HttpError(409, 'Your business is already verified')
+    if (vStatus === 'frozen') throw gateError('frozen')
+    const input = verificationSchema.parse(body)
+    const phone = normalisePhone(input.phone)
+    if (!phone) throw new HttpError(400, 'Enter a valid Nigerian phone number')
+    const kinds = input.documents.map((d) => d.kind)
+    if (new Set(kinds).size !== kinds.length)
+      throw new HttpError(400, 'Upload each document type once')
+    if (!kinds.includes('government_id'))
+      throw new HttpError(400, 'Upload a government ID for the business owner')
+    if (input.evidenceType === 'cac' && !kinds.includes('cac_certificate'))
+      throw new HttpError(400, 'Upload your CAC certificate, or choose the alternative evidence option')
+    if (input.evidenceType === 'alternative' &&
+        !(kinds.includes('shop_photo') &&
+          (kinds.includes('utility_bill') || kinds.includes('association_letter'))))
+      throw new HttpError(400,
+        'Alternative evidence needs a shop photo plus a utility bill or market association letter')
+    let totalBytes = 0
+    const documents = input.documents.map((d) => {
+      const mimeType = d.dataUrl.slice(5, d.dataUrl.indexOf(';'))
+      const sizeBytes = Math.floor((d.dataUrl.length - d.dataUrl.indexOf(',') - 1) * 0.75)
+      if (sizeBytes > 1_500_000)
+        throw new HttpError(413, 'Each document must be under 1.5MB — retake the photo closer or compress the PDF')
+      totalBytes += sizeBytes
+      return { kind: d.kind, fileName: d.fileName, mimeType, sizeBytes, dataUrl: d.dataUrl }
+    })
+    if (totalBytes > 4_000_000)
+      throw new HttpError(413, 'Documents are too large together — keep the total under 4MB')
+    const saved = await repo.submitVerification(db, user.id, {
+      ownerFullName: input.ownerFullName, phone,
+      businessName: input.businessName, address: input.address,
+      category: input.category, bankAccountName: input.bankAccountName,
+      evidenceType: input.evidenceType, documents,
+    })
+    return { status: 201, body: { verification: repo.verificationView(saved),
+      message: 'Verification submitted. Biyani admin will review it. You can keep using your books while you wait.' } }
+  }
 
   // Data rights (NDPA): export + delete work with or without a profile.
   if (method === 'GET' && path === '/api/account/export') {
@@ -401,7 +635,7 @@ async function route(
       throw new HttpError(400, 'Bank account number should be 10 digits')
     if (!input.paymentLink && !(input.bankName && input.accountNumber && input.accountName))
       throw new HttpError(400, 'Add your bank details or your own payment link so customers can pay you')
-    const saved = await repo.upsertProfile(db, user.id, {
+    const next = {
       businessName: input.businessName,
       whatsapp,
       bankName: input.bankName ?? null,
@@ -409,8 +643,21 @@ async function route(
       accountName: input.accountName ?? null,
       paymentLink: input.paymentLink ?? null,
       language: input.language,
-    })
-    return { status: 200, body: { profile: saved } }
+    }
+    const saved = await repo.upsertProfile(db, user.id, next)
+    // Badge-then-swap guard: changing who customers pay (or the verified
+    // business name) pauses public sharing until admin re-reviews.
+    let reverificationRequired = false
+    if (profile && vStatus === 'verified' && (
+      profile.businessName !== next.businessName ||
+      profile.bankName !== next.bankName ||
+      profile.accountNumber !== next.accountNumber ||
+      profile.accountName !== next.accountName ||
+      profile.paymentLink !== next.paymentLink)) {
+      reverificationRequired = await repo.requireReverification(db, user.id,
+        'Business name or payment details changed after verification — admin review needed before public sharing resumes.')
+    }
+    return { status: 200, body: { profile: saved, reverificationRequired } }
   }
 
   if (!profile && path !== '/api/me')
@@ -422,7 +669,7 @@ async function route(
     return {
       status: 200,
       body: { ...dash, books, debtorsKobo: dash.outstandingKobo,
-        dueSoon: dash.dueSoon.map((i) => sellerView(i, profile, origin)) },
+        dueSoon: dash.dueSoon.map((i) => sellerView(i, profile, origin, vStatus)) },
     }
   }
 
@@ -431,7 +678,7 @@ async function route(
 
   if (method === 'GET' && path === '/api/invoices') {
     const invoices = await repo.listInvoices(db, user.id)
-    return { status: 200, body: { invoices: invoices.map((i) => sellerView(i, profile, origin)) } }
+    return { status: 200, body: { invoices: invoices.map((i) => sellerView(i, profile, origin, vStatus)) } }
   }
 
   if (method === 'POST' && path === '/api/invoices') {
@@ -472,14 +719,14 @@ async function route(
       })),
     }).catch((e) => console.error('ledger sale for invoice failed', e))
     const detail = await repo.getInvoiceForOwner(db, user.id, created.id)
-    return { status: 201, body: { invoice: sellerView(detail!, profile, origin) } }
+    return { status: 201, body: { invoice: sellerView(detail!, profile, origin, vStatus) } }
   }
 
   const invoiceMatch = path.match(/^\/api\/invoices\/([^/]+)$/)
   if (method === 'GET' && invoiceMatch) {
     const inv = await repo.getInvoiceForOwner(db, user.id, invoiceMatch[1])
     if (!inv) throw new HttpError(404, 'Invoice not found')
-    return { status: 200, body: { invoice: sellerView(inv, profile, origin) } }
+    return { status: 200, body: { invoice: sellerView(inv, profile, origin, vStatus) } }
   }
 
   const voidMatch = path.match(/^\/api\/invoices\/([^/]+)\/void$/)
@@ -490,7 +737,7 @@ async function route(
     if (result.error === 'already_void') throw new HttpError(409, 'This invoice is already cancelled')
     if (result.error === 'has_payments')
       throw new HttpError(409, 'This invoice has payments recorded, so it cannot be cancelled. Refund the customer directly first.')
-    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin) } }
+    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin, vStatus) } }
   }
 
   const discountMatch = path.match(/^\/api\/invoices\/([^/]+)\/discount$/)
@@ -508,7 +755,7 @@ async function route(
     if (result.error === 'below_paid')
       throw new HttpError(400, 'That discount would take the total below what the customer already paid')
     if (result.error) throw new HttpError(400, 'Could not update the discount')
-    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin) } }
+    return { status: 200, body: { invoice: sellerView(result.invoice!, profile, origin, vStatus) } }
   }
 
   const paymentMatch = path.match(/^\/api\/invoices\/([^/]+)\/payments$/)
@@ -525,7 +772,7 @@ async function route(
       'UPDATE seller_sales SET "paidKobo" = "paidKobo" + ? WHERE "invoiceId" = ? AND "ownerId" = ?',
       [amountKobo, inv.id, user.id]).catch(() => {})
     const updated = await repo.getInvoiceForOwner(db, user.id, inv.id)
-    return { status: 201, body: { invoice: sellerView(updated!, profile, origin) } }
+    return { status: 201, body: { invoice: sellerView(updated!, profile, origin, vStatus) } }
   }
 
   const remindMatch = path.match(/^\/api\/invoices\/([^/]+)\/remind$/)
@@ -534,9 +781,10 @@ async function route(
     if (!inv) throw new HttpError(404, 'Invoice not found')
     if (inv.voidedAt) throw new HttpError(409, 'This invoice is cancelled')
     if (inv.math.balanceKobo <= 0) throw new HttpError(400, 'Already fully paid — send the receipt instead')
+    if (vStatus !== 'verified') throw gateError(vStatus)
     const lang = langSchema.parse((body as { language?: string })?.language ?? profile!.language)
     await repo.logReminder(db, inv.id, lang)
-    const view = sellerView(inv, { ...profile!, language: lang }, origin)
+    const view = sellerView(inv, { ...profile!, language: lang }, origin, vStatus)
     return { status: 200, body: { whatsappLink: view.whatsapp.reminder, message: view.messages.reminder } }
   }
 
@@ -725,13 +973,17 @@ async function route(
     })
     return { status: 200, body: {
       ...preview,
-      packs: packs.map((pk) => ({ ...pk, link: `${origin}/p/${pk.token}`,
-        whatsappShare: waShareLink(proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt)),
-        message: proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt) })),
+      verification: repo.verificationView(verificationRow),
+      packs: packs.map((pk) => vStatus === 'verified'
+        ? ({ ...pk, link: `${origin}/p/${pk.token}`,
+            whatsappShare: waShareLink(proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt)),
+            message: proofShareMessage(profile!.businessName, `${origin}/p/${pk.token}`, pk.generatedAt) })
+        : ({ ...pk, token: null, link: null, whatsappShare: null, message: null })),
       dailySummary: { message: dailyMessage, whatsappShare: waShareLink(dailyMessage) },
     } }
   }
   if (method === 'POST' && path === '/api/proof-packs') {
+    if (vStatus !== 'verified') throw gateError(vStatus)
     const input = z.object({ title: z.string().trim().max(120).optional().nullable() }).parse(body ?? {})
     const pack = await repo.createProofPack(db, user.id, input.title ?? null)
     const link = `${origin}/p/${pack.token}`

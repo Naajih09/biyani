@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { handleApiRequest } from './router.js'
+import { verifySellerForTests } from './test-helpers.js'
 import { resetDbForTests } from './db.js'
 import { discountKoboFor } from '../shared/money.js'
 
@@ -29,6 +30,7 @@ describe('invoice discount end-to-end (SQLite, dev auth)', () => {
       bankName: 'GTBank', accountNumber: '0123456789', accountName: 'D Shop',
       language: 'en',
     }, headers)
+    await verifySellerForTests('discount@test.local')
     expect(saved.status).toBe(200)
   })
 

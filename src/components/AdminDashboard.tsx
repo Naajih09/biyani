@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase.js'
 import { api, setAccessToken, type AdminOverview } from '../lib/api.js'
 import { formatNaira } from '../../shared/money.js'
+import AdminKyb from './AdminKyb.js'
 
 /**
  * Admin dashboard — who signed up and who is actually using Biyani.
@@ -151,6 +152,8 @@ export default function AdminDashboard() {
               ))}
             </section>
 
+
+            <AdminKyb />
 
             <section aria-label="Admin access" className="mt-10">
               <h2 className="font-display text-2xl font-semibold">Admin access</h2>

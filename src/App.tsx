@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { devAuthEnabled, supabase, supabaseConfigured, type Session } from './lib/supabase.js'
-import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale, type CreditReadiness, type PriceSuggestion, type ProductMargin, type ProofPackMeta, type ProofSnapshot } from './lib/api.js'
+import { api, setAccessToken, type AskAnswer, type BooksSummary, type Dashboard, type DayClose, type Expense, type Invoice, type Product, type Profile, type PublicInvoice, type ReceiptPhotoMeta, type Sale, type CreditReadiness, type PriceSuggestion, type ProductMargin, type ProofPackMeta, type ProofSnapshot, type Verification } from './lib/api.js'
 import AuthScreen from './components/AuthScreen.js'
 import LandingPage from './components/LandingPage.js'
 import AdminFeedback from './components/AdminFeedback.js'
@@ -10,6 +10,8 @@ import InstallPrompt from './components/InstallPrompt.js'
 import VoiceInputButton from './components/VoiceInputButton.js'
 import { appendTranscript } from './lib/voice.js'
 import LegalPage from './components/LegalPages.js'
+import VerificationCard from './components/VerificationCard.js'
+import ReportBusiness from './components/ReportBusiness.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
 import { LANG_LABELS, type Lang } from '../shared/templates.js'
@@ -98,9 +100,10 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
 
   if (error)
     return (
-      <main className="mx-auto max-w-md px-4 py-16 text-center">
-        <h1 className="text-2xl font-extrabold">Biyani</h1>
-        <p className="mt-3 text-slate-600">{error}</p>
+      <main className="mx-auto w-full max-w-md px-4 py-16">
+        <h1 className="text-center text-2xl font-extrabold">Biyani</h1>
+        <p className="mt-3 text-center text-slate-600">{error}</p>
+        <ReportBusiness kind={kind === 'receipt' ? 'receipts' : 'invoices'} token={token} />
       </main>
     )
   if (!data) return <main className="px-4 py-16 text-center text-slate-500">Loading…</main>
@@ -112,7 +115,12 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
           {kind === 'receipt' ? 'Receipt' : 'Invoice'} {data.number}
         </p>
         <h1 className="mt-1 text-2xl font-extrabold">{data.businessName}</h1>
-        <p className="text-sm text-emerald-100">For {data.customerName}</p>
+        {data.verifiedBusiness && (
+          <p className="mt-2 inline-flex min-h-11 items-center rounded-full bg-emerald-600 px-4 text-sm font-bold text-white">
+            ✓ Verified Business
+          </p>
+        )}
+        <p className="mt-1 text-sm text-emerald-100">For {data.customerName}</p>
         {data.voided && (
           <p className="mt-3 inline-block -rotate-3 rounded-lg border-4 border-slate-300 px-3 py-1 text-lg font-black tracking-widest text-slate-200">
             CANCELLED
@@ -192,6 +200,7 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
           Chat with {data.businessName} on WhatsApp
         </a>
       )}
+      <ReportBusiness kind={kind === 'receipt' ? 'receipts' : 'invoices'} token={token} />
       <p className="mt-6 text-center text-xs text-slate-400">Powered by Biyani</p>
     </main>
   )
@@ -203,6 +212,7 @@ function SellerApp() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(devAuthEnabled)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [verification, setVerification] = useState<Verification | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('home')
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
@@ -228,6 +238,7 @@ function SellerApp() {
   const refresh = useCallback(async () => {
     const me = await api.me()
     setProfile(me.profile)
+    setVerification(me.verification ?? null)
     if (me.profile) {
       const [dash, inv] = await Promise.all([api.dashboard(), api.invoices()])
       setDashboard(dash)
@@ -287,7 +298,14 @@ function SellerApp() {
             <p className="text-lg font-extrabold leading-tight">
               Biyani<span className="text-emerald-400">.</span>
             </p>
-            <p className="text-xs text-emerald-200">{profile.businessName}</p>
+            <p className="text-xs text-emerald-200">
+              {profile.businessName}
+              {verification?.status === 'verified' && (
+                <span className="ml-2 rounded-full bg-emerald-600 px-2 py-0.5 font-bold text-white">
+                  ✓ Verified Business
+                </span>
+              )}
+            </p>
           </div>
           <select
             aria-label="Language"
@@ -323,6 +341,23 @@ function SellerApp() {
           />
         ) : tab === 'home' ? (
           <>
+            {verification && verification.status !== 'verified' && (
+              <button className="mb-3 w-full rounded-2xl bg-amber-50 p-4 text-left text-sm text-amber-900"
+                onClick={() => setTab('business')}>
+                <strong>
+                  {verification.status === 'pending'
+                    ? 'Verification pending — '
+                    : verification.status === 'frozen'
+                      ? 'Account frozen — '
+                      : 'Verify your business — '}
+                </strong>
+                {verification.status === 'pending'
+                  ? 'admin is reviewing your documents. Books stay open; public sharing unlocks after approval.'
+                  : verification.status === 'frozen'
+                    ? 'public links are disabled. Tap for details.'
+                    : 'public invoice/receipt/proof sharing needs admin verification. Your books and draft invoices stay open. Tap to verify.'}
+              </button>
+            )}
             <section className="grid grid-cols-3 gap-2">
               <Stat label={t.outstanding} value={formatNaira(dashboard?.outstandingKobo ?? 0)} />
               <Stat label={t.paidMonth} value={formatNaira(dashboard?.paidThisMonthKobo ?? 0)} />
@@ -372,6 +407,8 @@ function SellerApp() {
         ) : (
           <>
             <ProfileForm initial={profile} onSaved={refresh} />
+            <VerificationCard lang={lang} profile={profile}
+              verification={verification} onChanged={refresh} />
             <AccountData />
             {supabase && (
               <button
@@ -559,15 +596,26 @@ function InvoiceDetail({
         <p className="mt-4 rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-600">
           Cancelled{invoice.voidReason ? ` — ${invoice.voidReason}` : ''}. No payment is due and this sale is out of your books.
         </p>
+      ) : invoice.verificationStatus !== 'verified' ? (
+      <div className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+        <p className="font-bold">Private draft — not shareable yet</p>
+        <p className="mt-1">
+          {invoice.verificationStatus === 'frozen'
+            ? 'This account is frozen, so public links are disabled. Contact support@biyani.com.ng.'
+            : invoice.verificationStatus === 'pending'
+              ? 'Verification is pending admin review. Once approved, WhatsApp sending and the public link unlock here.'
+              : 'Verify your business in the Business tab before sending this invoice link or payment details to a customer. Recording payments and your books stay open.'}
+        </p>
+      </div>
       ) : (
       <div className="mt-4 grid gap-2">
-        <a className={`${primaryBtn} w-full`} href={invoice.whatsapp.invoice} target="_blank" rel="noreferrer">
+        <a className={`${primaryBtn} w-full`} href={invoice.whatsapp.invoice ?? '#'} target="_blank" rel="noreferrer">
           {t.sendWhatsapp}
         </a>
         {invoice.math.balanceKobo > 0 ? (
           <button className={`${ghostBtn} w-full`} onClick={remind}>{t.remind}</button>
         ) : (
-          <a className={`${ghostBtn} w-full`} href={invoice.whatsapp.receipt} target="_blank" rel="noreferrer">
+          <a className={`${ghostBtn} w-full`} href={invoice.whatsapp.receipt ?? '#'} target="_blank" rel="noreferrer">
             {t.receipt}
           </a>
         )}
@@ -1242,16 +1290,18 @@ function ProofSnapshotView({ snap }: { snap: ProofSnapshot }) {
 }
 
 function PublicProofPage({ token }: { token: string }) {
-  const [data, setData] = useState<{ title: string | null; snapshot: ProofSnapshot } | null>(null)
+  const [data, setData] = useState<{ title: string | null; snapshot: ProofSnapshot;
+    verifiedBusiness?: boolean } | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     api.publicProof(token).then(setData).catch((e: Error) => setError(e.message))
   }, [token])
   if (error)
     return (
-      <main className="mx-auto max-w-md px-4 py-16 text-center">
-        <h1 className="text-2xl font-extrabold">Biyani</h1>
-        <p className="mt-3 text-slate-600">{error}</p>
+      <main className="mx-auto w-full max-w-md px-4 py-16">
+        <h1 className="text-center text-2xl font-extrabold">Biyani</h1>
+        <p className="mt-3 text-center text-slate-600">{error}</p>
+        <ReportBusiness kind="proof" token={token} />
       </main>
     )
   if (!data) return <main className="px-4 py-16 text-center text-slate-500">Loading proof pack…</main>
@@ -1261,6 +1311,11 @@ function PublicProofPage({ token }: { token: string }) {
       <header className="rounded-3xl bg-[#052e22] p-5 text-white print:rounded-none">
         <p className="text-xs uppercase tracking-widest text-emerald-300">Biyani proof pack</p>
         <h1 className="mt-1 text-2xl font-extrabold">{snap.businessName}</h1>
+        {data.verifiedBusiness && (
+          <p className="mt-2 inline-flex min-h-11 items-center rounded-full bg-emerald-600 px-4 text-sm font-bold text-white">
+            ✓ Verified Business
+          </p>
+        )}
         <p className="text-sm text-emerald-100">
           {data.title ? `${data.title} · ` : ''}Generated {new Date(snap.generatedAt).toLocaleString('en-NG')}
         </p>
@@ -1269,6 +1324,7 @@ function PublicProofPage({ token }: { token: string }) {
       <button className={`${primaryBtn} mt-4 w-full print:hidden`} onClick={() => window.print()}>
         Print / save as PDF
       </button>
+      <div className="print:hidden"><ReportBusiness kind="proof" token={token} /></div>
       <p className="mt-6 text-center text-xs text-slate-400">Powered by Biyani — proof, not promises.</p>
     </main>
   )
@@ -1279,12 +1335,14 @@ function ProofCard({ act }: { act: (fn: () => Promise<string>) => Promise<void> 
   const [margins, setMargins] = useState<ProductMargin[]>([])
   const [packs, setPacks] = useState<ProofPackMeta[]>([])
   const [daily, setDaily] = useState<{ message: string; whatsappShare: string } | null>(null)
+  const [verification, setVerification] = useState<Verification | null>(null)
   const [title, setTitle] = useState('')
   const [priceForm, setPriceForm] = useState({ costNaira: '', targetMarginPercent: '25', feePercent: '0', fixedFeesNaira: '0' })
   const [suggestion, setSuggestion] = useState<PriceSuggestion | null>(null)
   const load = useCallback(async () => {
     const r = await api.proof()
     setCredit(r.credit); setMargins(r.margins); setPacks(r.packs); setDaily(r.dailySummary)
+    setVerification(r.verification ?? null)
   }, [])
   useEffect(() => { load().catch(() => {}) }, [load])
   const flagged = margins.filter((m) => m.flag !== 'ok')
@@ -1311,7 +1369,19 @@ function ProofCard({ act }: { act: (fn: () => Promise<string>) => Promise<void> 
         <input className={inputCls} aria-label="Proof pack title optional" placeholder="Title (optional, e.g. For loan officer)"
           value={title} onChange={(e) => setTitle(e.target.value)} />
       </div>
-      <button className={`${primaryBtn} mt-2 w-full`} onClick={() => void act(async () => {
+      {verification && verification.status !== 'verified' && (
+        <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Verification required to share proof packs.</strong>{' '}
+          {verification.status === 'pending'
+            ? 'Admin is reviewing your documents.'
+            : verification.status === 'frozen'
+              ? 'This account is frozen; public links are disabled.'
+              : 'Verify your business in the Business tab first. Your private credit-readiness preview above stays available.'}
+        </p>
+      )}
+      <button className={`${primaryBtn} mt-2 w-full`}
+        disabled={verification !== null && verification.status !== 'verified'}
+        onClick={() => void act(async () => {
         const { pack } = await api.createProofPack(title)
         setTitle(''); await load()
         return `Proof pack created: ${pack.link}`
@@ -1327,12 +1397,18 @@ function ProofCard({ act }: { act: (fn: () => Promise<string>) => Promise<void> 
               {pk.revokedAt
                 ? <span className="mt-1 block font-semibold text-rose-600">Sharing turned off</span>
                 : <>
-                    <a className="mt-1 block break-all font-semibold text-emerald-700" href={pk.link} target="_blank" rel="noreferrer">{pk.link}</a>
+                    {pk.link
+                      ? <a className="mt-1 block break-all font-semibold text-emerald-700" href={pk.link} target="_blank" rel="noreferrer">{pk.link}</a>
+                      : <span className="mt-1 block font-semibold text-amber-700">Sharing paused until verification is approved</span>}
                     <span className="mt-2 flex flex-wrap gap-2">
-                      <a className="flex min-h-11 items-center rounded-xl bg-emerald-700 px-3 font-semibold text-white"
-                        href={pk.whatsappShare} target="_blank" rel="noreferrer">Share on WhatsApp</a>
-                      <button className="min-h-11 rounded-xl bg-white px-3 font-semibold text-slate-700"
-                        onClick={() => void navigator.clipboard?.writeText(pk.link)}>Copy link</button>
+                      {pk.whatsappShare && (
+                        <a className="flex min-h-11 items-center rounded-xl bg-emerald-700 px-3 font-semibold text-white"
+                          href={pk.whatsappShare} target="_blank" rel="noreferrer">Share on WhatsApp</a>
+                      )}
+                      {pk.link && (
+                        <button className="min-h-11 rounded-xl bg-white px-3 font-semibold text-slate-700"
+                          onClick={() => void navigator.clipboard?.writeText(pk.link!)}>Copy link</button>
+                      )}
                       <button className="min-h-11 rounded-xl bg-white px-3 font-semibold text-rose-600"
                         onClick={() => void act(async () => { await api.revokeProofPack(pk.id); await load(); return 'Sharing turned off for that proof pack.' })}>
                         Turn off sharing</button>
