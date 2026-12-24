@@ -32,14 +32,14 @@ function chunk(type, data) {
   crc.writeUInt32BE(crc32(body))
   return Buffer.concat([len, body, crc])
 }
-function encodePng(size, rgba) {
+function encodePng(size, rgba, height = size) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(size, 0)
-  ihdr.writeUInt32BE(size, 4)
+  ihdr.writeUInt32BE(height, 4)
   ihdr[8] = 8 // bit depth
   ihdr[9] = 6 // colour type RGBA
-  const raw = Buffer.alloc(size * (size * 4 + 1))
-  for (let y = 0; y < size; y++) {
+  const raw = Buffer.alloc(height * (size * 4 + 1))
+  for (let y = 0; y < height; y++) {
     raw[y * (size * 4 + 1)] = 0 // filter: none
     rgba.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4)
   }
@@ -138,3 +138,40 @@ for (const [name, size, opts] of targets) {
   writeFileSync(join(outDir, name), drawIcon(size, opts))
   console.log(`icon ${name} (${size}x${size})`)
 }
+/** 1200x630 Open Graph card: brand mark + profit bars on pine. */
+function drawOg() {
+  const W = 1200, H = 630
+  const rgba = Buffer.alloc(W * H * 4)
+  const bars = [0.32, 0.48, 0.4, 0.62, 0.55, 0.8, 0.7]
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const x = px / W, y = py / H
+      const t = clamp01((x + y) / 2)
+      let r = PINE[0] + (EMERALD[0] - PINE[0]) * t * 0.7
+      let g = PINE[1] + (EMERALD[1] - PINE[1]) * t * 0.7
+      let b = PINE[2] + (EMERALD[2] - PINE[2]) * t * 0.7
+      // B glyph, left third
+      const gx = (px - 90) / 430, gy = (py - 100) / 430
+      if (gx > 0 && gx < 1 && gy > 0 && gy < 1) {
+        const c = cover(sdB(gx, gy), 430)
+        r += (CREAM[0] - r) * c; g += (CREAM[1] - g) * c; b += (CREAM[2] - b) * c
+        const d = cover(sdCircle(gx, gy, 0.715, 0.7, 0.048), 430)
+        r += (MINT[0] - r) * d; g += (MINT[1] - g) * d; b += (MINT[2] - b) * d
+      }
+      // Profit bars, right side
+      bars.forEach((h, i) => {
+        const bx0 = 640 + i * 68, bx1 = bx0 + 42, by1 = 500, by0 = by1 - h * 340
+        if (px >= bx0 && px < bx1 && py >= by0 && py < by1) {
+          const c = i === bars.length - 1 ? MINT : CREAM
+          const a = i === bars.length - 1 ? 1 : 0.55
+          r += (c[0] - r) * a; g += (c[1] - g) * a; b += (c[2] - b) * a
+        }
+      })
+      const i = (py * W + px) * 4
+      rgba[i] = Math.round(r); rgba[i + 1] = Math.round(g); rgba[i + 2] = Math.round(b); rgba[i + 3] = 255
+    }
+  }
+  return encodePng(W, rgba, H)
+}
+writeFileSync(join(outDir, 'og-image.png'), drawOg())
+console.log('og og-image.png (1200x630)')

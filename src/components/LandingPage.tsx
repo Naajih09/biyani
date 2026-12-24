@@ -307,6 +307,12 @@ export default function LandingPage() {
           <a href="#pricing">Pricing</a>
           <a href="#feedback">Feedback</a>
           <a href="/app">Sign in</a>
+          <a href="/invoice-app-nigeria">Invoice app Nigeria</a>
+          <a href="/bookkeeping">Bookkeeping</a>
+          <a href="/kaduna">Kaduna</a>
+          <a href="/pricing">Pricing</a>
+          <a href="https://www.youtube.com/@getbiyani">YouTube @getbiyani</a>
+          <a href="https://www.instagram.com/naajihbiz/">Instagram @naajihbiz</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/refunds">Refunds</a>

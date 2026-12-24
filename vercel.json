@@ -9,6 +9,22 @@
       "destination": "/api/index?__path=:path*"
     },
     {
+      "source": "/kaduna",
+      "destination": "/kaduna.html"
+    },
+    {
+      "source": "/invoice-app-nigeria",
+      "destination": "/invoice-app-nigeria.html"
+    },
+    {
+      "source": "/bookkeeping",
+      "destination": "/bookkeeping.html"
+    },
+    {
+      "source": "/pricing",
+      "destination": "/pricing.html"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
@@ -19,7 +35,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'sha256-p9PCu+UeAwYmLDhcOeoPUwQPUlKeTqrs0cWBv52EK8Q='; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+          "value": "default-src 'self'; script-src 'self' 'sha256-o++rLfKXSeQzHXIcR9JwHlwUTWgzurWcoaUfRap85jI='; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
         },
         {
           "key": "X-Content-Type-Options",
