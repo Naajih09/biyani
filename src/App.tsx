@@ -1631,6 +1631,7 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
   const [saleForm, setSaleForm] = useState({ productId: '', description: '', quantity: '1', unitPriceNaira: '', paidNaira: '', customerName: '' })
   const [expenseForm, setExpenseForm] = useState({ category: 'other', description: '', amountNaira: '' })
   const [productForm, setProductForm] = useState({ name: '', unit: 'piece', costNaira: '', sellNaira: '', stockQty: '', lowStockThreshold: '5' })
+  const [section, setSection] = useState<'today' | 'record' | 'stock' | 'more'>('today')
 
   const load = useCallback(async () => {
     const data = await api.books()
@@ -1674,6 +1675,13 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
       <h2 className="text-xl font-extrabold">{t.books}</h2>
       {error && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{notice}</p>}
+      <nav aria-label="Books sections" className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 shadow-sm">
+        {([['today', 'Today'], ['record', 'Record'], ['stock', 'Stock'], ['more', 'More']] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}
+            className={`min-h-11 rounded-xl px-2 text-sm font-bold ${section === key ? 'bg-emerald-700 text-white' : 'text-slate-600'}`}>{label}</button>
+        ))}
+      </nav>
+      {section === 'today' && (<>
       <div className="grid grid-cols-3 gap-2">
         {period('Today', summary?.today)}{period('This week', summary?.week)}{period('This month', summary?.month)}
       </div>
@@ -1682,12 +1690,14 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
           ⚠ {t.lowStock}: {summary.lowStock.map((p) => `${p.name} (${p.stockQty} ${p.unit} left)`).join(', ')}
         </p>
       )}
-
+      </>)}
+      {section === 'more' && (<>
       <AskBooks />
       <DayCloseCard closes={closes} act={act} />
       <ReceiptPhotoCard photos={photos} act={act} />
       <ProofCard act={act} />
-
+      </>)}
+      {section === 'record' && (<>
       <form className={cardCls} onSubmit={(e) => { e.preventDefault(); void act(async () => {
         const product = products.find((p) => p.id === saleForm.productId)
         const { sale, lowStock } = await api.recordSale({
@@ -1767,7 +1777,8 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
           value={expenseForm.description} onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })} />
         <button className={`${primaryBtn} mt-4 w-full`}>Save expense</button>
       </form>
-
+      </>)}
+      {section === 'stock' && (
       <section className={cardCls}>
         <h3 className="font-bold">Stock {summary ? `· value ${formatNaira(summary.stockValueKobo)}` : ''}</h3>
         {products.length === 0
@@ -1810,7 +1821,8 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
           <button className={`${ghostBtn} mt-3 w-full`}>+ Add product</button>
         </form>
       </section>
-
+      )}
+      {section === 'today' && (
       <section className={cardCls}>
         <h3 className="font-bold">Recent activity</h3>
         <ul className="mt-2 space-y-1 text-sm">
@@ -1831,6 +1843,7 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
           {sales.length === 0 && expenses.length === 0 && <li className="text-slate-500">Nothing recorded yet.</li>}
         </ul>
       </section>
+      )}
     </section>
   )
 }
