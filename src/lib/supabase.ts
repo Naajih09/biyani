@@ -23,7 +23,8 @@ export const supabase: SupabaseClient | null = supabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        // Magic-link / email-confirmation redirects land back on the app
+        // Email-confirmation redirects (and any sign-in link kept in the
+        // email template as fallback) land back on the app
         // with tokens in the URL; supabase-js picks them up automatically.
         detectSessionInUrl: true,
       },

@@ -271,7 +271,7 @@ brand if a fake business defrauds through a Biyani invoice):
    set the env vars above (DATABASE_URL needs the DB-password paste step,
    same as Verifi).
 4. Add the deployed origin to Supabase Auth → URL Configuration (Site URL +
-   redirect allowlist) so magic links/confirmations land correctly.
+   redirect allowlist) so email confirmations land correctly. Sign-in uses a 6-digit email code (see docs/email-code-signin.md for the required Supabase template).
 5. Verify: `/api/health` → `{"ok":true,"db":"postgres"}`, sign up, onboard,
    create invoice, open public link logged-out, record part + full payment,
    open stamped receipt.
