@@ -9,7 +9,7 @@
  * - Other same-origin statics (icons, manifest): stale-while-revalidate.
  * Bump VERSION to invalidate old caches on breaking changes.
  */
-const VERSION = 'biyani-v1'
+const VERSION = 'biyani-v2'
 const SHELL_CACHE = `${VERSION}-shell`
 const ASSET_CACHE = `${VERSION}-assets`
 const PRECACHE = [
@@ -98,9 +98,14 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         const cache = await caches.open(ASSET_CACHE)
         const hit = await cache.match(request)
-        if (hit) return hit
+        // A cached HTML document under an asset URL is poisoned (SPA
+        // fallback for a stale hash): drop it and refetch, never serve.
+        if (hit && !(hit.headers.get('content-type') || '').includes('text/html'))
+          return hit
+        if (hit) await cache.delete(request)
         const fresh = await fetch(request)
-        if (fresh.ok) await cache.put(request, fresh.clone())
+        if (fresh.ok && !(fresh.headers.get('content-type') || '').includes('text/html'))
+          await cache.put(request, fresh.clone())
         return fresh
       })(),
     )
