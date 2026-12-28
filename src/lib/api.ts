@@ -268,6 +268,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   me: () => request<{ user: { email: string; name: string | null }; profile: Profile | null;
+    adminRole: 'super_admin' | 'admin' | null;
     verification: Verification }>('/api/me'),
   verification: () => request<{ verification: Verification;
     documents: VerificationDocumentMeta[] }>('/api/verification'),

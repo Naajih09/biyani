@@ -212,6 +212,7 @@ function SellerApp() {
   const [session, setSession] = useState<Session | null>(null)
   const [authReady, setAuthReady] = useState(devAuthEnabled)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [adminRole, setAdminRole] = useState<'super_admin' | 'admin' | null>(null)
   const [verification, setVerification] = useState<Verification | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [tab, setTab] = useState<Tab>('home')
@@ -238,6 +239,7 @@ function SellerApp() {
   const refresh = useCallback(async () => {
     const me = await api.me()
     setProfile(me.profile)
+    setAdminRole(me.adminRole ?? null)
     setVerification(me.verification ?? null)
     if (me.profile) {
       const [dash, inv] = await Promise.all([api.dashboard(), api.invoices()])
@@ -273,12 +275,19 @@ function SellerApp() {
 
   if (!profile)
     return (
-      <ProfileForm
-        initial={null}
-        onSaved={async () => {
-          await refresh()
-        }}
-      />
+      <>
+        {adminRole && (
+          <div className="mx-auto w-full max-w-2xl px-4 pt-4">
+            <AdminButton role={adminRole} block />
+          </div>
+        )}
+        <ProfileForm
+          initial={null}
+          onSaved={async () => {
+            await refresh()
+          }}
+        />
+      </>
     )
 
   const tabs: { key: Tab; label: string; icon: string }[] = [
@@ -307,6 +316,8 @@ function SellerApp() {
               )}
             </p>
           </div>
+          <div className="flex items-center gap-2">
+          {adminRole && <AdminButton role={adminRole} />}
           <select
             aria-label="Language"
             className="min-h-11 rounded-xl bg-emerald-900 px-2 text-sm font-semibold text-white"
@@ -322,6 +333,7 @@ function SellerApp() {
               <option key={l} value={l}>{LANG_LABELS[l]}</option>
             ))}
           </select>
+          </div>
         </div>
       </header>
 
@@ -446,6 +458,19 @@ function SellerApp() {
         </div>
       </nav>
     </div>
+  )
+}
+
+/** Straight-to-/admin button, rendered only for admin/super-admin users. */
+function AdminButton({ role, block }: { role: 'super_admin' | 'admin'; block?: boolean }) {
+  return (
+    <a
+      href="/admin"
+      aria-label={`Open admin dashboard (${role === 'super_admin' ? 'super-admin' : 'admin'})`}
+      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 text-sm font-extrabold text-emerald-950 shadow-sm transition hover:bg-amber-300 ${block ? 'w-full' : ''}`}
+    >
+      <span aria-hidden>🛡</span> Admin
+    </a>
   )
 }
 

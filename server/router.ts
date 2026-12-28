@@ -578,6 +578,9 @@ async function route(
 
   if (method === 'GET' && path === '/api/me')
     return { status: 200, body: { user: { email: user.email, name: user.name }, profile,
+      // Lets the app show an "Open admin" button only to admin/super-admin
+      // users; null for everyone else. /admin itself stays role-gated.
+      adminRole: await repo.getAdminRole(db, user.email).catch(() => null),
       verification: repo.verificationView(verificationRow) } }
 
   // KYB application: available before/without a business profile so

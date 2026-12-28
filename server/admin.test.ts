@@ -185,6 +185,34 @@ describe('admin dashboard API (SQLite)', () => {
       ]))
   })
 
+  it('/api/me exposes adminRole only to admins (drives the Admin button)', async () => {
+    // Super-admin sees their role…
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    const me = await handleApiRequest('GET', '/api/me', null, headers)
+    expect(me.status).toBe(200)
+    expect((me.body as { adminRole: string | null }).adminRole).toBe('super_admin')
+    // …a regular seller gets null, so no button renders for them.
+    process.env.DEV_USER_EMAIL = 'amina@example.com'
+    const sellerMe = await handleApiRequest('GET', '/api/me', null, headers)
+    expect((sellerMe.body as { adminRole: string | null }).adminRole).toBeNull()
+    // Someone newly made admin sees 'admin' straight away, even with no
+    // business profile yet; revoking returns them to null.
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    await handleApiRequest('POST', '/api/admin/admins',
+      { email: 'newbie@example.com' }, headers)
+    process.env.DEV_USER_EMAIL = 'newbie@example.com'
+    const adminMe = await handleApiRequest('GET', '/api/me', null, headers)
+    expect((adminMe.body as { adminRole: string | null }).adminRole).toBe('admin')
+    expect((adminMe.body as { profile: unknown }).profile).toBeNull()
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+    await handleApiRequest('DELETE',
+      '/api/admin/admins/newbie%40example.com', null, headers)
+    process.env.DEV_USER_EMAIL = 'newbie@example.com'
+    const revokedMe = await handleApiRequest('GET', '/api/me', null, headers)
+    expect((revokedMe.body as { adminRole: string | null }).adminRole).toBeNull()
+    process.env.DEV_USER_EMAIL = 'biznaajih@gmail.com'
+  })
+
   it('grant validates the email', async () => {
     const res = await handleApiRequest('POST', '/api/admin/admins',
       { email: 'not-an-email' }, headers)
