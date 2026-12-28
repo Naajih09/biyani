@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleApiRequest } from './router.js'
+import { captureError } from './observability.js'
 
 /**
  * Node/Vercel HTTP adapter for the framework-agnostic router.
@@ -62,8 +63,8 @@ export async function handleHttp(req: Req, res: Res): Promise<void> {
     )
     send(res, result.status, result.body)
   } catch (err) {
-    console.error('Unhandled API error', err)
-    send(res, 500, { error: 'Internal server error' })
+    const requestId = captureError(err, { route: url.pathname, method: req.method, status: 500 })
+    send(res, 500, { error: 'Internal server error', requestId })
   }
 }
 

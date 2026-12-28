@@ -13,6 +13,7 @@ import { answerQuestion, ASK_SUGGESTIONS } from '../shared/ask-books.js'
 import { classifyWithLlmFallback, extractReceipt } from './phase2-ai.js'
 import { dailySummaryMessage, proofShareMessage, suggestPrice, waShareLink } from '../shared/proof.js'
 import { clientIp, rateLimit } from './rate-limit.js'
+import { captureError } from './observability.js'
 
 /**
  * Framework-agnostic API router. Vercel functions (api/*.ts) and the Vite dev
@@ -261,8 +262,8 @@ export async function handleApiRequest(
     if (err instanceof HttpError) return { status: err.status, body: { error: err.message } }
     if (err instanceof z.ZodError)
       return { status: 400, body: { error: err.issues[0]?.message ?? 'Invalid input' } }
-    console.error('API error', err)
-    return { status: 500, body: { error: 'Internal server error' } }
+    const requestId = captureError(err, { route: path, method, status: 500 })
+    return { status: 500, body: { error: 'Internal server error', requestId } }
   }
 }
 
@@ -287,7 +288,7 @@ async function route(
         version, dbLatencyMs: Date.now() - started, time: new Date().toISOString() } }
     } catch (e) {
       const dbError = String((e as Error)?.message ?? e).replace(/postgres(ql)?:\/\/\S+/g, '[url]').slice(0, 200)
-      console.error('health: db unavailable', dbError)
+      captureError(e, { route: '/api/health', method, status: 503 })
       return { status: 503, body: { ok: false, db: 'unavailable', dbError, app: 'biyani',
         version, time: new Date().toISOString() } }
     }
@@ -732,7 +733,7 @@ async function route(
         productId: item.productId ?? null, description: item.description,
         quantity: item.quantity, unitPriceKobo: items[i].unitPriceKobo,
       })),
-    }).catch((e) => console.error('ledger sale for invoice failed', e))
+    }).catch((e) => captureError(e, { route: 'ledger-sale-for-invoice' }))
     const detail = await repo.getInvoiceForOwner(db, user.id, created.id)
     return { status: 201, body: { invoice: sellerView(detail!, profile, origin, vStatus) } }
   }

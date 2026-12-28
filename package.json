@@ -33,7 +33,9 @@
     "seed:demo": "vite-node scripts/seed-demo.ts",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "purge:kyb": "vite-node scripts/purge-kyb-documents.ts"
+    "purge:kyb": "vite-node scripts/purge-kyb-documents.ts",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs"
   },
   "type": "module",
   "version": "0.1.0"
