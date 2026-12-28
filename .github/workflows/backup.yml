@@ -1,0 +1,57 @@
+name: Biyani database backup
+# Supabase Free takes NO automatic backups, so this daily encrypted export
+# is Biyani's only backup. It needs two repository secrets (see
+# docs/backups-monitoring.md):
+#   BIYANI_DATABASE_URL           Supabase SESSION-pooler connection string
+#   BIYANI_BACKUP_ENCRYPTION_KEY  base64 32-byte key (keep a copy outside GitHub)
+# Until both are set this workflow FAILS on purpose, so missing backups
+# alert by email instead of failing silently. The artifact is AES-256-GCM
+# encrypted; the key never leaves the secrets store.
+on:
+  schedule:
+    - cron: '17 2 * * *' # 02:17 UTC = 03:17 WAT daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: biyani-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check required secrets
+        env:
+          BIYANI_DATABASE_URL: ${{ secrets.BIYANI_DATABASE_URL }}
+          BIYANI_BACKUP_ENCRYPTION_KEY: ${{ secrets.BIYANI_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          missing=""
+          [ -z "$BIYANI_DATABASE_URL" ] && missing="$missing BIYANI_DATABASE_URL"
+          [ -z "$BIYANI_BACKUP_ENCRYPTION_KEY" ] && missing="$missing BIYANI_BACKUP_ENCRYPTION_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing — Biyani has NO backup until these are set. See docs/backups-monitoring.md"
+            exit 1
+          fi
+      - run: npm ci --omit=dev
+      - name: Export encrypted backup
+        env:
+          BIYANI_DATABASE_URL: ${{ secrets.BIYANI_DATABASE_URL }}
+          BIYANI_BACKUP_ENCRYPTION_KEY: ${{ secrets.BIYANI_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          mkdir -p backup-out
+          node scripts/backup.mjs --out "backup-out/biyani-backup-$(date -u +%Y-%m-%d).json.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biyani-backup-${{ github.run_id }}
+          path: backup-out/
+          retention-days: 14
+          if-no-files-found: error
