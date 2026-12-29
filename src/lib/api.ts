@@ -53,8 +53,8 @@ export interface Invoice {
   receiptLink: string | null
   verificationStatus?: VerificationStatus
   verifiedBusiness?: boolean
-  whatsapp: { invoice: string | null; reminder: string | null; receipt: string | null }
-  messages: { invoice: string | null; reminder: string | null; receipt: string | null }
+  whatsapp: { invoice: string | null; reminder: string | null; reminderFirm?: string | null; reminderFinal?: string | null; agreement?: string | null; pod?: string | null; receipt: string | null }
+  messages: { invoice: string | null; reminder: string | null; reminderFirm?: string | null; reminderFinal?: string | null; agreement?: string | null; pod?: string | null; receipt: string | null }
 }
 
 export interface Product {

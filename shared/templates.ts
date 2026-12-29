@@ -86,3 +86,73 @@ export function receiptMessage(ctx: MessageContext, lang: Lang): string {
     return `Hello ${ctx.customerName}, we don receive full payment for ${ctx.invoiceNumber} (${total}). Your receipt dey here: ${ctx.link} Thank you for buying from ${ctx.businessName}!`
   return `Hello ${ctx.customerName}, we have received full payment for ${ctx.invoiceNumber} (${total}). Your receipt: ${ctx.link} Thank you for buying from ${ctx.businessName}!`
 }
+
+export type ReminderTone = 'gentle' | 'firm' | 'final'
+
+/** Escalating debt-reminder templates. Gentle = existing reminderMessage. */
+export function debtReminderMessage(ctx: MessageContext, lang: Lang, tone: ReminderTone): string {
+  if (tone === 'gentle') return reminderMessage(ctx, lang)
+  const balance = formatNaira(ctx.balanceKobo)
+  if (tone === 'firm') {
+    if (lang === 'pcm') return `Hello ${ctx.customerName}, na ${ctx.businessName} again. Balance for ${ctx.invoiceNumber} na ${balance}.${due(ctx, lang)} Abeg pay or tell us when you go pay, make we fit plan. Pay here: ${ctx.link} Thank you.`
+    if (lang === 'ha') return `Sannu ${ctx.customerName}, ${ctx.businessName} ne kuma. Sauran kudin ${ctx.invoiceNumber} shi ne ${balance}.${due(ctx, lang)} Don Allah ka biya ko ka gaya mana ranar da za ka biya. Biya a nan: ${ctx.link} Na gode.`
+    if (lang === 'yo') return `E ku ojo ${ctx.customerName}, ${ctx.businessName} ni. Owo to ku lori ${ctx.invoiceNumber} je ${balance}.${due(ctx, lang)} E jowo e san tabi e so ojo ti e ma san. E san nibi: ${ctx.link} E seun.`
+    if (lang === 'ig') return `Ndewo ${ctx.customerName}, ${ctx.businessName} ozo. Ego foduru na ${ctx.invoiceNumber} bu ${balance}.${due(ctx, lang)} Biko kwuo ma obu gwa anyi ubochi i ga-akwu. Kwuo ebe a: ${ctx.link} Daalu.`
+    return `Hello ${ctx.customerName}, following up from ${ctx.businessName}: the balance on ${ctx.invoiceNumber} is ${balance}.${due(ctx, lang)} Please pay, or reply with the date you will pay so we can plan. Pay here: ${ctx.link} Thank you.`
+  }
+  if (lang === 'pcm') return `Hello ${ctx.customerName}, last reminder from ${ctx.businessName}: ${balance} still remain for ${ctx.invoiceNumber}.${due(ctx, lang)} Abeg settle am today or reply make we agree new date. Pay here: ${ctx.link}`
+  if (lang === 'ha') return `Sannu ${ctx.customerName}, tunatarwa ta karshe daga ${ctx.businessName}: ${balance} ya rage a ${ctx.invoiceNumber}.${due(ctx, lang)} Don Allah ka biya yau ko ka amsa mu tsayar da sabuwar rana. Biya a nan: ${ctx.link}`
+  if (lang === 'yo') return `E ku ojo ${ctx.customerName}, iranleti ikehin lati ${ctx.businessName}: ${balance} si ku lori ${ctx.invoiceNumber}.${due(ctx, lang)} E jowo e san loni tabi e dahun ki a jo yan ojo miran. E san nibi: ${ctx.link}`
+  if (lang === 'ig') return `Ndewo ${ctx.customerName}, ncheta ikpeazu site na ${ctx.businessName}: ${balance} foduru na ${ctx.invoiceNumber}.${due(ctx, lang)} Biko kwuo taa ma obu zaa ka anyi kweta ubochi ohuru. Kwuo ebe a: ${ctx.link}`
+  return `Hello ${ctx.customerName}, final reminder from ${ctx.businessName}: ${balance} is still outstanding on ${ctx.invoiceNumber}.${due(ctx, lang)} Please settle today, or reply so we can agree a new date. Pay here: ${ctx.link}`
+}
+
+export interface AgreementContext extends MessageContext { paidKobo: number }
+
+/** Part-payment agreement both sides confirm before dispatch — no installment ambush. */
+export function partPaymentAgreementMessage(ctx: AgreementContext, lang: Lang): string {
+  const total = formatNaira(ctx.totalKobo), paid = formatNaira(ctx.paidKobo), balance = formatNaira(ctx.balanceKobo)
+  if (lang === 'pcm') return `Hello ${ctx.customerName}, make we agree clear before dispatch — ${ctx.invoiceNumber} from ${ctx.businessName}: total ${total}, you don pay ${paid}, balance na ${balance}.${due(ctx, lang)} No be full payment yet. Reply YES if you agree, then we go dispatch. Details: ${ctx.link}`
+  if (lang === 'ha') return `Sannu ${ctx.customerName}, mu tabbatar kafin aika kaya — ${ctx.invoiceNumber} daga ${ctx.businessName}: jimilla ${total}, ka biya ${paid}, sauran ${balance}.${due(ctx, lang)} Wannan ba cikakken biya ba ne tukuna. Amsa EH idan ka yarda, sannan za mu aika. Bayani: ${ctx.link}`
+  if (lang === 'yo') return `E ku ojo ${ctx.customerName}, e je ki a jo fidi mule ki a to fi ranse — ${ctx.invoiceNumber} lati ${ctx.businessName}: apapo ${total}, e ti san ${paid}, owo to ku ${balance}.${due(ctx, lang)} Kii se isanwo pipe sibesibe. E dahun BEENI ti e ba gba, a o fi ranse. Alaye: ${ctx.link}`
+  if (lang === 'ig') return `Ndewo ${ctx.customerName}, ka anyi kweta tupu izipu — ${ctx.invoiceNumber} site na ${ctx.businessName}: ngukota ${total}, i kwuru ${paid}, ego foduru ${balance}.${due(ctx, lang)} O bubeghi ugwo zuru ezu. Zaa EE ma i kwetara, anyi ezipu. Nkowa: ${ctx.link}`
+  return `Hello ${ctx.customerName}, let's agree clearly before dispatch — ${ctx.invoiceNumber} from ${ctx.businessName}: total ${total}, paid so far ${paid}, balance ${balance}.${due(ctx, lang)} This is not full payment yet. Reply YES if you agree and we will dispatch. Details: ${ctx.link}`
+}
+
+export interface PodContext extends MessageContext { depositKobo: number }
+
+/** Deposit-first payment-on-delivery guidance message. */
+export function depositFirstPodMessage(ctx: PodContext, lang: Lang): string {
+  const total = formatNaira(ctx.totalKobo), deposit = formatNaira(ctx.depositKobo)
+  const rest = formatNaira(Math.max(0, ctx.totalKobo - ctx.depositKobo))
+  if (lang === 'pcm') return `Hello ${ctx.customerName}, for payment on delivery from ${ctx.businessName} (${ctx.invoiceNumber}, total ${total}): first pay deposit ${deposit} to confirm order, then balance ${rest} when rider reach you. Deposit no be full payment. If that one okay, reply YES make we send payment details: ${ctx.link}`
+  if (lang === 'ha') return `Sannu ${ctx.customerName}, don biya lokacin isarwa daga ${ctx.businessName} (${ctx.invoiceNumber}, jimilla ${total}): da farko ka biya ajiya ${deposit} don tabbatar da oda, sannan sauran ${rest} idan mai isarwa ya isa. Ajiya ba cikakken biya ba ce. Idan ka yarda, amsa EH: ${ctx.link}`
+  if (lang === 'yo') return `E ku ojo ${ctx.customerName}, fun isanwo ni gbigbe de lati ${ctx.businessName} (${ctx.invoiceNumber}, apapo ${total}): e koko san idogo ${deposit} lati fidi oda mule, lehinna ${rest} nigba ti olugbe ba de. Idogo kii se isanwo pipe. Ti o ba dara, e dahun BEENI: ${ctx.link}`
+  if (lang === 'ig') return `Ndewo ${ctx.customerName}, maka ugwo mgbe ewetara site na ${ctx.businessName} (${ctx.invoiceNumber}, ngukota ${total}): buru uzo kwuo nkwenye ${deposit} iji gosi na i choro ya, mgbe onye na-ebu rutere kwuo ${rest}. Nkwenye abughi ugwo zuru ezu. Ma o di gi mma, zaa EE: ${ctx.link}`
+  return `Hello ${ctx.customerName}, for payment on delivery from ${ctx.businessName} (${ctx.invoiceNumber}, total ${total}): first pay a deposit of ${deposit} to confirm the order, then the balance of ${rest} when the rider arrives. The deposit is not full payment. If that works, reply YES and we will send payment details: ${ctx.link}`
+}
+
+/** Transfer-proof checklist — screenshot is never proof. */
+export function transferProofChecklist(lang: Lang): string[] {
+  if (lang === 'pcm') return [
+    'No trust screenshot — open your own bank app.',
+    'Check say amount match the invoice balance exactly.',
+    'Check sender name and date/time — old receipt no count.',
+    'Wait make money show for your balance, no be only alert.',
+    'If amount no complete, no release goods — record part payment and agree balance date.',
+  ]
+  if (lang === 'ha') return [
+    'Kada ka yarda da hoton allo — bude app din bankinka.',
+    'Duba cewa adadin ya dace da sauran kudin rasiti daidai.',
+    'Duba sunan mai aikawa da rana/lokaci — tsohuwar rasiti ba ta aiki.',
+    'Jira kudin ya bayyana a ma\'auninka, ba alert kadai ba.',
+    'Idan adadin bai cika ba, kada ka saki kaya — rubuta part payment ku tsayar da ranar sauran.',
+  ]
+  return [
+    'Never trust a screenshot — open your own bank app.',
+    'Check the amount matches the invoice balance exactly.',
+    'Check sender name and date/time — an old receipt does not count.',
+    'Wait until the money shows in your balance, not just an alert.',
+    'If it is short, do not release goods — record a part payment and agree the balance date.',
+  ]
+}

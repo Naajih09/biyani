@@ -14,7 +14,7 @@ import VerificationCard from './components/VerificationCard.js'
 import ReportBusiness from './components/ReportBusiness.js'
 import { cardCls, ghostBtn, inputCls, labelCls, primaryBtn } from './components/ui.js'
 import { formatNaira } from '../shared/money.js'
-import { LANG_LABELS, type Lang } from '../shared/templates.js'
+import { LANG_LABELS, depositFirstPodMessage, transferProofChecklist, type Lang } from '../shared/templates.js'
 
 /**
  * Biyani — mobile-first (360px first) small-business toolkit — run your business, know your money.
@@ -648,6 +648,8 @@ function InvoiceDetail({
       </div>
       )}
 
+      {!invoice.voidedAt && <PaymentGuidance invoice={invoice} lang={lang} />}
+
       {!invoice.voidedAt && (
         <InvoiceCorrections invoice={invoice} onChanged={onChanged} />
       )}
@@ -680,6 +682,55 @@ function InvoiceDetail({
     </section>
   )
 }
+
+function PaymentGuidance({ invoice, lang }: { invoice: Invoice; lang: Lang }) {
+  const suggested = Math.min(invoice.math.balanceKobo, Math.ceil((invoice.math.totalKobo * 0.2) / 10000) * 10000)
+  const [deposit, setDeposit] = useState(String(Math.round(suggested / 100)))
+  const [copied, setCopied] = useState('')
+  const verified = invoice.verificationStatus === 'verified'
+  const smallBtn = 'inline-flex min-h-11 items-center justify-center rounded-full border border-emerald-600 bg-white px-3.5 py-2 text-[13px] font-semibold text-emerald-700'
+  async function copy(label: string, text: string | null | undefined) {
+    if (!text) return
+    try { await navigator.clipboard.writeText(text); setCopied(label) } catch { setCopied('') }
+  }
+  const depositKobo = Math.max(0, Math.min(invoice.math.balanceKobo, Math.round((Number(deposit) || 0) * 100)))
+  const podText = depositFirstPodMessage({
+    businessName: (invoice.messages.agreement?.match(/from ([^:]+):/)?.[1] ?? 'your seller'), customerName: invoice.customer.name, invoiceNumber: invoice.number,
+    totalKobo: invoice.math.totalKobo, balanceKobo: invoice.math.balanceKobo, depositKobo,
+    dueDate: invoice.dueDate, link: invoice.publicLink ?? '',
+  }, lang)
+  const podLink = verified && invoice.publicLink
+    ? `https://wa.me/${invoice.customer.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(podText)}` : null
+  return (
+    <div className={`${cardCls} mt-4 border border-emerald-100`}>
+      <h3 className="font-bold">Payment safety &amp; agreements</h3>
+      <p className="mt-1 text-sm text-slate-600">Before you release goods, confirm transfer proof yourself:</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+        {transferProofChecklist(lang).map((item) => <li key={item}>{item}</li>)}
+      </ul>
+      {verified && invoice.math.balanceKobo > 0 && (
+        <>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a className={smallBtn} href={invoice.whatsapp.agreement ?? '#'} target="_blank" rel="noreferrer">Part-payment agreement</a>
+            <a className={smallBtn} href={invoice.whatsapp.reminderFirm ?? '#'} target="_blank" rel="noreferrer">Firm reminder</a>
+            <a className={smallBtn} href={invoice.whatsapp.reminderFinal ?? '#'} target="_blank" rel="noreferrer">Final reminder</a>
+            <button type="button" className={smallBtn} onClick={() => copy('agreement', invoice.messages.agreement)}>Copy agreement</button>
+          </div>
+          <label className={`${labelCls} mt-4`} htmlFor="pod-deposit">Deposit-first POD deposit (₦)</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input id="pod-deposit" className={`${inputCls} max-w-40`} inputMode="decimal" value={deposit}
+              onChange={(e) => setDeposit(e.target.value)} />
+            {podLink && <a className={smallBtn} href={podLink} target="_blank" rel="noreferrer">Send deposit-first POD</a>}
+            <button type="button" className={smallBtn} onClick={() => copy('pod', podText)}>Copy POD message</button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Suggested deposit is 20% of total — edit it to your delivery fee or policy. Balance is paid when the rider arrives.</p>
+          {copied && <p className="mt-2 text-sm font-semibold text-emerald-700">Copied {copied} message.</p>}
+        </>
+      )}
+    </div>
+  )
+}
+
 
 function InvoiceCorrections({ invoice, onChanged }: {
   invoice: Invoice
@@ -1119,6 +1170,12 @@ function AlertCheck() {
         signals — it cannot confirm money landed. Always check your own bank app
         before releasing goods.
       </p>
+      <div className="mt-3 rounded-2xl bg-amber-50 p-3">
+        <p className="text-sm font-bold text-amber-900">Transfer-proof checklist</p>
+        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-amber-900">
+          {transferProofChecklist('en').map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      </div>
       <label className={`${labelCls} mt-4`} htmlFor="alert-text">Alert text</label>
       <textarea id="alert-text" className={`${inputCls} min-h-28`} required value={text}
         onChange={(e) => setText(e.target.value)}

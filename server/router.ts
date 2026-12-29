@@ -6,7 +6,7 @@ import * as repo from './repository.js'
 import {
   discountKoboFor, invoiceTotalKobo, lineTotalKobo, nairaToKobo, normalisePhone, validatePayment, waLink,
 } from '../shared/money.js'
-import { invoiceMessage, receiptMessage, reminderMessage, type Lang } from '../shared/templates.js'
+import { debtReminderMessage, depositFirstPodMessage, invoiceMessage, partPaymentAgreementMessage, receiptMessage, reminderMessage, type Lang } from '../shared/templates.js'
 import { checkAlert } from '../shared/alert.js'
 import { draftInvoiceFromNote } from './ai.js'
 import { answerQuestion, ASK_SUGGESTIONS } from '../shared/ask-books.js'
@@ -185,6 +185,8 @@ function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, or
     totalKobo: inv.math.totalKobo,
     discountKobo: inv.math.discountKobo,
     balanceKobo: inv.math.balanceKobo,
+    paidKobo: inv.math.paidKobo,
+    depositKobo: Math.min(inv.math.balanceKobo, Math.ceil((inv.math.totalKobo * 0.2) / 10000) * 10000),
     dueDate: inv.dueDate,
     link: `${origin}/i/${inv.publicToken}`,
   }
@@ -202,16 +204,24 @@ function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, or
     whatsapp: canShare ? {
       invoice: waLink(inv.customer.whatsapp, invoiceMessage(ctx, lang)),
       reminder: waLink(inv.customer.whatsapp, reminderMessage(ctx, lang)),
+      reminderFirm: waLink(inv.customer.whatsapp, debtReminderMessage(ctx, lang, 'firm')),
+      reminderFinal: waLink(inv.customer.whatsapp, debtReminderMessage(ctx, lang, 'final')),
+      agreement: waLink(inv.customer.whatsapp, partPaymentAgreementMessage(ctx, lang)),
+      pod: waLink(inv.customer.whatsapp, depositFirstPodMessage(ctx, lang)),
       receipt: waLink(
         inv.customer.whatsapp,
         receiptMessage({ ...ctx, link: `${origin}/r/${inv.receiptToken}` }, lang),
       ),
-    } : { invoice: null, reminder: null, receipt: null },
+    } : { invoice: null, reminder: null, reminderFirm: null, reminderFinal: null, agreement: null, pod: null, receipt: null },
     messages: canShare ? {
       invoice: invoiceMessage(ctx, lang),
       reminder: reminderMessage(ctx, lang),
+      reminderFirm: debtReminderMessage(ctx, lang, 'firm'),
+      reminderFinal: debtReminderMessage(ctx, lang, 'final'),
+      agreement: partPaymentAgreementMessage(ctx, lang),
+      pod: depositFirstPodMessage(ctx, lang),
       receipt: receiptMessage({ ...ctx, link: `${origin}/r/${inv.receiptToken}` }, lang),
-    } : { invoice: null, reminder: null, receipt: null },
+    } : { invoice: null, reminder: null, reminderFirm: null, reminderFinal: null, agreement: null, pod: null, receipt: null },
   }
 }
 
