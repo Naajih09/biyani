@@ -194,6 +194,16 @@ const TABLES = [
      ON seller_business_reports ("ownerId", "createdAt")`,
   `CREATE INDEX IF NOT EXISTS seller_business_reports_ip_idx
      ON seller_business_reports ("ipHash", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS seller_invoice_items_invoice_idx ON seller_invoice_items ("invoiceId")`,
+  `CREATE INDEX IF NOT EXISTS seller_sale_items_sale_idx ON seller_sale_items ("saleId")`,
+  `CREATE INDEX IF NOT EXISTS seller_sale_items_product_idx ON seller_sale_items ("productId")`,
+  `CREATE INDEX IF NOT EXISTS seller_stock_moves_owner_product_idx ON seller_stock_moves ("ownerId", "productId")`,
+  `CREATE INDEX IF NOT EXISTS seller_sales_invoice_idx ON seller_sales ("invoiceId")`,
+  `CREATE INDEX IF NOT EXISTS seller_reminders_invoice_idx ON seller_reminders_log ("invoiceId")`,
+  `CREATE INDEX IF NOT EXISTS seller_feedback_owner_idx ON seller_feedback ("ownerId")`,
+  `CREATE INDEX IF NOT EXISTS seller_users_created_idx ON seller_users ("createdAt")`,
+  `CREATE INDEX IF NOT EXISTS seller_users_last_seen_idx ON seller_users ("lastSeenAt")`,
+  `CREATE TABLE IF NOT EXISTS seller_schema_meta (id INTEGER PRIMARY KEY, version INTEGER NOT NULL)`,
   // Seed the one super-admin on every startup (idempotent; also repairs a
   // deleted/demoted seed row so the owner can never be locked out).
   `INSERT INTO seller_admins (email, role, "grantedBy", "createdAt", "updatedAt")
@@ -299,10 +309,29 @@ async function createPostgresDb(rawUrl: string): Promise<SqlDb> {
       : /@(localhost|127\.0\.0\.1)/.test(databaseUrl)
         ? false
         : { rejectUnauthorized: false },
-    max: 5,
+    max: 2,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
+    query_timeout: 20_000,
   })
-  for (const sql of TABLES) await pool.query(sql)
-  for (const sql of MIGRATIONS) await pool.query(sql)
+  // Cold-start guard: schema setup runs once per schema version, not on
+  // every serverless instance. Bump SCHEMA_VERSION when TABLES/MIGRATIONS
+  // change; the first instance after deploy applies them and records it.
+  const SCHEMA_VERSION = 2
+  let schemaReady = false
+  try {
+    const r = await pool.query('SELECT version FROM seller_schema_meta WHERE id = 1')
+    schemaReady = Number(r.rows[0]?.version ?? 0) >= SCHEMA_VERSION
+  } catch { schemaReady = false }
+  if (!schemaReady) {
+    for (const sql of TABLES) await pool.query(sql)
+    for (const sql of MIGRATIONS) await pool.query(sql)
+    await pool.query(
+      'INSERT INTO seller_schema_meta (id, version) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version',
+      [SCHEMA_VERSION],
+    )
+  }
   return {
     dialect: 'postgres',
     async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {

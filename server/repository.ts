@@ -279,12 +279,57 @@ async function detail(db: SqlDb, invoice: InvoiceRow): Promise<InvoiceDetail> {
   return { ...invoice, totalKobo: Number(invoice.totalKobo), discountKobo: Number(invoice.discountKobo ?? 0), customer: { ...customers[0], name: invoice.customerName ?? customers[0]?.name }, items, payments, math }
 }
 
-export async function listInvoices(db: SqlDb, ownerId: string): Promise<InvoiceDetail[]> {
+export async function listInvoices(
+  db: SqlDb, ownerId: string, limit?: number, offset = 0,
+): Promise<InvoiceDetail[]> {
+  // Batched: 4 queries total regardless of invoice count (was 1 + 3/invoice).
+  // Pagination is opt-in; default returns all so dashboard/export totals
+  // stay correct. Callers that only display a page should pass a limit.
+  const page = limit !== undefined && Number.isFinite(limit)
+    ? ` LIMIT ${Math.max(1, Math.min(1000, Math.floor(limit)))} OFFSET ${Math.max(0, Math.floor(offset))}`
+    : ''
   const rows = await db.query<InvoiceRow>(
-    'SELECT * FROM seller_invoices WHERE "ownerId" = ? ORDER BY "createdAt" DESC',
+    `SELECT * FROM seller_invoices WHERE "ownerId" = ? ORDER BY "createdAt" DESC${page}`,
     [ownerId],
   )
-  return Promise.all(rows.map((r) => detail(db, r)))
+  if (!rows.length) return []
+  const invoiceIds = rows.map((r) => r.id)
+  const customerIds = [...new Set(rows.map((r) => r.customerId))]
+  const inList = (ids: string[]) => ids.map(() => '?').join(',')
+  // Chunk IN lists so a huge seller cannot hit Postgres' parameter limit.
+  const chunked = async <T>(ids: string[], run: (part: string[]) => Promise<T[]>): Promise<T[]> => {
+    const out: T[] = []
+    for (let i = 0; i < ids.length; i += 500) out.push(...await run(ids.slice(i, i + 500)))
+    return out
+  }
+  const [customers, items, payments] = await Promise.all([
+    chunked(customerIds, (part) => db.query<CustomerRow>(
+      `SELECT * FROM seller_customers WHERE id IN (${inList(part)})`, part)),
+    chunked(invoiceIds, (part) => db.query<ItemRow>(
+      `SELECT * FROM seller_invoice_items WHERE "invoiceId" IN (${inList(part)})`, part)),
+    chunked(invoiceIds, (part) => db.query<PaymentRow>(
+      `SELECT * FROM seller_payments WHERE "invoiceId" IN (${inList(part)}) ORDER BY "paidAt" ASC`, part)),
+  ])
+  const custById = new Map(customers.map((c) => [c.id, c]))
+  const itemsBy = new Map<string, ItemRow[]>()
+  for (const i of items) itemsBy.set(i.invoiceId, [...(itemsBy.get(i.invoiceId) ?? []), i])
+  const paysBy = new Map<string, PaymentRow[]>()
+  for (const pay of payments) paysBy.set(pay.invoiceId, [...(paysBy.get(pay.invoiceId) ?? []), pay])
+  return rows.map((invoice) => {
+    const invItems = itemsBy.get(invoice.id) ?? []
+    const invPays = paysBy.get(invoice.id) ?? []
+    const customer = custById.get(invoice.customerId) as CustomerRow
+    const math = invoiceMath(
+      Number(invoice.totalKobo), invPays.map((x) => Number(x.amountKobo)),
+      invoice.dueDate, today(), Number(invoice.discountKobo ?? 0), !!invoice.voidedAt,
+    )
+    return {
+      ...invoice, totalKobo: Number(invoice.totalKobo),
+      discountKobo: Number(invoice.discountKobo ?? 0),
+      customer: { ...customer, name: invoice.customerName ?? customer?.name },
+      items: invItems, payments: invPays, math,
+    }
+  })
 }
 
 /** Ownership-checked fetch: another seller's invoice is indistinguishable from missing. */
@@ -370,7 +415,7 @@ export async function dashboard(db: SqlDb, ownerId: string) {
 }
 
 // ---- Phase 1 books: products, sales ledger, expenses ----
-import { summarisePeriod, weekRange, isLowStock, stockValueKobo } from '../shared/ledger.js'
+import { weekRange, isLowStock, stockValueKobo } from '../shared/ledger.js'
 
 export interface ProductRow {
   id: string; ownerId: string; name: string; unit: string
@@ -520,15 +565,47 @@ export async function deleteExpense(db: SqlDb, ownerId: string, id: string): Pro
   await db.query('DELETE FROM seller_expenses WHERE id = ? AND "ownerId" = ?', [id, ownerId])
   return true
 }
-export async function booksSummary(db: SqlDb, ownerId: string) {
-  const [sales, expenses, products] = await Promise.all([
-    listSales(db, ownerId, 1000), listExpenses(db, ownerId, 1000), listProducts(db, ownerId),
+async function periodSummarySql(db: SqlDb, ownerId: string, from: string, to: string) {
+  // SQL aggregation (was: fetch 1,000 rows + sum in JS, silently wrong past
+  // 1,000). Date filter on the ISO text prefix matches summarisePeriod.
+  const [sales, expenses] = await Promise.all([
+    db.query<{ salesKobo: number; costKobo: number; collectedKobo: number; saleCount: number }>(
+      `SELECT COALESCE(SUM("totalKobo"),0) AS "salesKobo",
+              COALESCE(SUM("costKobo"),0) AS "costKobo",
+              COALESCE(SUM("paidKobo"),0) AS "collectedKobo",
+              COUNT(*) AS "saleCount"
+       FROM seller_sales WHERE "ownerId" = ?
+         AND substr("soldAt",1,10) >= ? AND substr("soldAt",1,10) <= ?`,
+      [ownerId, from, to]),
+    db.query<{ expensesKobo: number }>(
+      `SELECT COALESCE(SUM("amountKobo"),0) AS "expensesKobo"
+       FROM seller_expenses WHERE "ownerId" = ?
+         AND substr("spentAt",1,10) >= ? AND substr("spentAt",1,10) <= ?`,
+      [ownerId, from, to]),
   ])
-  const t = today(); const week = weekRange(t); const month = t.slice(0, 7)
+  const salesKobo = Number(sales[0]?.salesKobo ?? 0)
+  const costKobo = Number(sales[0]?.costKobo ?? 0)
+  const expensesKobo = Number(expenses[0]?.expensesKobo ?? 0)
+  const grossProfitKobo = salesKobo - costKobo
   return {
-    today: summarisePeriod(sales, expenses, t, t),
-    week: summarisePeriod(sales, expenses, week.from, week.to),
-    month: summarisePeriod(sales, expenses, `${month}-01`, `${month}-31`),
+    salesKobo, costKobo, grossProfitKobo, expensesKobo,
+    netProfitKobo: grossProfitKobo - expensesKobo,
+    marginPercent: salesKobo > 0 ? Math.round((grossProfitKobo / salesKobo) * 1000) / 10 : null,
+    collectedKobo: Number(sales[0]?.collectedKobo ?? 0),
+    saleCount: Number(sales[0]?.saleCount ?? 0),
+  }
+}
+
+export async function booksSummary(db: SqlDb, ownerId: string) {
+  const t = today(); const week = weekRange(t); const month = t.slice(0, 7)
+  const [todaySum, weekSum, monthSum, products] = await Promise.all([
+    periodSummarySql(db, ownerId, t, t),
+    periodSummarySql(db, ownerId, week.from, week.to),
+    periodSummarySql(db, ownerId, `${month}-01`, `${month}-31`),
+    listProducts(db, ownerId),
+  ])
+  return {
+    today: todaySum, week: weekSum, month: monthSum,
     lowStock: products.filter((p) => isLowStock(p.stockQty, p.lowStockThreshold)),
     stockValueKobo: stockValueKobo(products),
     productCount: products.length,
@@ -555,16 +632,23 @@ const numClose = (r: DayCloseRow): DayCloseRow => ({
 /** Recorded totals for one calendar date (sales sold that day). */
 export async function dayTotals(db: SqlDb, ownerId: string, date: string) {
   const [sales, expenses] = await Promise.all([
-    listSales(db, ownerId, 1000), listExpenses(db, ownerId, 1000),
+    db.query<{ recordedSalesKobo: number; recordedCollectedKobo: number; saleCount: number }>(
+      `SELECT COALESCE(SUM("totalKobo"),0) AS "recordedSalesKobo",
+              COALESCE(SUM("paidKobo"),0) AS "recordedCollectedKobo",
+              COUNT(*) AS "saleCount"
+       FROM seller_sales WHERE "ownerId" = ? AND substr("soldAt",1,10) = ?`,
+      [ownerId, date]),
+    db.query<{ expensesKobo: number }>(
+      `SELECT COALESCE(SUM("amountKobo"),0) AS "expensesKobo"
+       FROM seller_expenses WHERE "ownerId" = ? AND substr("spentAt",1,10) = ?`,
+      [ownerId, date]),
   ])
-  const daySales = sales.filter((s) => s.soldAt.slice(0, 10) === date)
   return {
     date,
-    recordedSalesKobo: daySales.reduce((a, s) => a + s.totalKobo, 0),
-    recordedCollectedKobo: daySales.reduce((a, s) => a + s.paidKobo, 0),
-    expensesKobo: expenses.filter((e) => e.spentAt.slice(0, 10) === date)
-      .reduce((a, e) => a + e.amountKobo, 0),
-    saleCount: daySales.length,
+    recordedSalesKobo: Number(sales[0]?.recordedSalesKobo ?? 0),
+    recordedCollectedKobo: Number(sales[0]?.recordedCollectedKobo ?? 0),
+    expensesKobo: Number(expenses[0]?.expensesKobo ?? 0),
+    saleCount: Number(sales[0]?.saleCount ?? 0),
   }
 }
 
