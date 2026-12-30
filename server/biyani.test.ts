@@ -58,7 +58,7 @@ describe('reminder templates (EN/Pidgin/Hausa)', () => {
     invoiceNumber: 'INV-0001',
     totalKobo: 4500000,
     balanceKobo: 2000000,
-    dueDate: '2026-12-29',
+    dueDate: '2027-12-29',
     link: 'https://biyani.example/i/token',
   }
   it('invoice messages carry total and link in all languages', () => {
@@ -141,7 +141,7 @@ describe('API end-to-end (SQLite, dev auth)', () => {
         { description: 'Ankara 6 yards', quantity: 2, unitPriceNaira: 20000 },
         { description: 'Delivery', quantity: 1, unitPriceNaira: 5000 },
       ],
-      dueDate: '2026-12-29',
+      dueDate: '2027-12-29',
     }, headers)
     expect(res.status).toBe(201)
     const inv = (res.body as { invoice: Record<string, never> }).invoice as unknown as {

@@ -1704,8 +1704,7 @@ function ReceiptPhotoCard({ photos, act }: { photos: ReceiptPhotoMeta[]; act: (f
     <section className={cardCls}>
       <h3 className="font-bold">Receipt photo</h3>
       <p className="mt-1 text-sm text-slate-600">
-        Snap a receipt. If OCR is configured it pre-fills the form; otherwise you fill it
-        from the photo. Either way the image is saved with the record.
+        Snap a receipt. We prepare the entry; you approve it before it enters your books — nothing is recorded until you say yes.
       </p>
       <label className={`${ghostBtn} mt-3 w-full cursor-pointer`}>
         {busy ? 'Reading photo…' : dataUrl ? 'Choose a different photo' : 'Take / choose receipt photo'}
@@ -1716,20 +1715,12 @@ function ReceiptPhotoCard({ photos, act }: { photos: ReceiptPhotoMeta[]; act: (f
       {note && <p className="mt-2 text-sm text-slate-600" role="status">{note}</p>}
       {dataUrl && (
         <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void act(async () => {
-          let refId: string | null = null
-          if (form.kind === 'expense') {
-            const { expense } = await api.addExpense({ category: form.category,
-              description: form.description, amountNaira: Number(form.amountNaira), method: 'cash' })
-            refId = expense.id
-          } else {
-            const { sale } = await api.recordSale({ items: [{ description: form.description,
-              quantity: 1, unitPriceNaira: Number(form.amountNaira) }], method: 'cash', note: 'From receipt photo' })
-            refId = sale.id
-          }
           await api.saveReceiptPhoto({ dataUrl, fileName: fileName || 'receipt.jpg',
-            kind: form.kind, refId, ocrEngine: engine })
+            kind: form.kind, ocrEngine: engine, queueForApproval: true,
+            draftCategory: form.category, draftDescription: form.description,
+            draftAmountNaira: Number(form.amountNaira), draftMethod: 'cash' })
           setDataUrl(''); setForm({ kind: 'expense', description: '', amountNaira: '', category: 'other' })
-          return `${form.kind === 'expense' ? 'Expense' : 'Sale'} saved with receipt photo attached.`
+          return 'Receipt queued for approval below — approve it to add it to your books.'
         }) }}>
           <div className="grid grid-cols-2 gap-2">
             <select className={inputCls} aria-label="Record type" value={form.kind}
@@ -1747,7 +1738,7 @@ function ReceiptPhotoCard({ photos, act }: { photos: ReceiptPhotoMeta[]; act: (f
             value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           <input className={`${inputCls} mt-2`} required inputMode="decimal" aria-label="Amount naira" placeholder="Amount ₦"
             value={form.amountNaira} onChange={(e) => setForm({ ...form, amountNaira: e.target.value })} />
-          <button className={`${primaryBtn} mt-3 w-full`}>Save with photo</button>
+          <button className={`${primaryBtn} mt-3 w-full`}>Queue for approval</button>
         </form>
       )}
       {photos.length > 0 && (
@@ -1783,6 +1774,7 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
   const [products, setProducts] = useState<Product[]>([])
   const [closes, setCloses] = useState<DayClose[]>([])
   const [photos, setPhotos] = useState<ReceiptPhotoMeta[]>([])
+  const [queue, setQueue] = useState<ReceiptPhotoMeta[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [quickText, setQuickText] = useState('')
@@ -1793,7 +1785,7 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
 
   const load = useCallback(async () => {
     const data = await api.books()
-    setSummary(data.summary); setSales(data.sales); setExpenses(data.expenses); setProducts(data.products); setCloses(data.closes ?? []); setPhotos(data.photos ?? [])
+    setSummary(data.summary); setSales(data.sales); setExpenses(data.expenses); setProducts(data.products); setCloses(data.closes ?? []); setPhotos(data.photos ?? []); setQueue(data.queue ?? [])
   }, [])
   useEffect(() => { load().catch((e: Error) => setError(e.message)) }, [load])
 
@@ -1847,6 +1839,62 @@ function Books({ t, lang, onChanged }: { t: Record<string, string>; lang: Lang; 
         <p className="rounded-2xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">
           ⚠ {t.lowStock}: {summary.lowStock.map((p) => `${p.name} (${p.stockQty} ${p.unit} left)`).join(', ')}
         </p>
+      )}
+      {summary?.reorder && summary.reorder.length > 0 && (
+        <section className={cardCls} aria-label="Reorder reminders">
+          <h3 className="font-bold text-[#0F172A]">Reorder reminder</h3>
+          <p className="mt-1 text-sm text-slate-600">Based on your last 14 days of recorded sales — reorder before you run out.</p>
+          <ul className="mt-3 space-y-3">
+            {summary.reorder.map((r) => (
+              <li key={r.productId} className="rounded-2xl border border-amber-200 bg-[#FFFBEB] p-3">
+                <p className="text-sm font-bold text-[#0F172A]">
+                  {r.urgency === 'out' ? '🔴' : r.urgency === 'low' ? '🟠' : '🟡'} {r.name} — {r.stockQty} {r.unit} left
+                </p>
+                <p className="mt-1 text-sm text-slate-600">{r.reason}. Suggested reorder: <b>{r.suggestedQty} {r.unit}</b>
+                  {r.estimatedCostKobo > 0 ? <> · about {formatNaira(r.estimatedCostKobo)} at your cost price</> : null}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a className="inline-flex min-h-12 items-center rounded-full bg-[#047857] px-[18px] py-[9px] text-[13px] font-semibold text-white md:min-h-9"
+                    href={`https://wa.me/?text=${encodeURIComponent(r.message)}`} target="_blank" rel="noreferrer">
+                    Message supplier on WhatsApp</a>
+                  <button className="inline-flex min-h-12 items-center rounded-full border border-[#047857] bg-white px-[18px] py-[9px] text-[13px] font-semibold text-[#047857] md:min-h-9"
+                    onClick={() => void act(async () => {
+                      await api.adjustStock(r.productId, r.suggestedQty)
+                      return `Restocked ${r.suggestedQty} ${r.unit} of ${r.name}.`
+                    })}>I restocked {r.suggestedQty}</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {queue.length > 0 && (
+        <section className={cardCls} aria-label="Receipt approval queue">
+          <h3 className="font-bold text-[#0F172A]">Receipts waiting for approval ({queue.length})</h3>
+          <p className="mt-1 text-sm text-slate-600">Check each prepared entry, then approve — only approved receipts enter your books.</p>
+          <ul className="mt-3 space-y-3">
+            {queue.map((q) => (
+              <li key={q.id} className="rounded-2xl border border-emerald-200 bg-[#ECFDF5] p-3">
+                <p className="text-sm font-bold text-[#0F172A]">
+                  {q.kind === 'sale' ? 'Sale' : 'Expense'} · {q.draftDescription ?? q.fileName}
+                  {q.draftAmountKobo ? <> · {formatNaira(q.draftAmountKobo)}</> : null}
+                </p>
+                <p className="mt-1 text-sm text-slate-600">
+                  {q.draftCategory ?? 'other'} · {new Date(q.createdAt).toLocaleDateString('en-NG')}
+                  {q.duplicateWarning ? <span className="font-semibold text-amber-700"> · ⚠ Possible duplicate — same amount and description already recorded</span> : null}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button className="inline-flex min-h-12 items-center rounded-full bg-[#047857] px-[18px] py-[9px] text-[13px] font-semibold text-white md:min-h-9"
+                    onClick={() => void act(async () => {
+                      const r = await api.approveReceipt(q.id)
+                      return r.alreadyApproved ? 'Already in your books.' : 'Approved — added to your books.'
+                    })}>Approve</button>
+                  <button className="inline-flex min-h-12 items-center rounded-full border border-slate-300 bg-white px-[18px] py-[9px] text-[13px] font-semibold text-slate-700 md:min-h-9"
+                    onClick={() => void act(async () => { await api.rejectReceipt(q.id); return 'Receipt rejected — not added to your books.' })}>Reject</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       </>)}
       {section === 'more' && (<>

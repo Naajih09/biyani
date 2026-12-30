@@ -117,7 +117,9 @@ const TABLES = [
      "fileName" TEXT NOT NULL, "mimeType" TEXT NOT NULL,
      "sizeBytes" INTEGER NOT NULL, "dataUrl" TEXT NOT NULL,
      "ocrEngine" TEXT NOT NULL DEFAULT 'manual',
-     "createdAt" TEXT NOT NULL)`,
+     status TEXT NOT NULL DEFAULT 'approved', "draftCategory" TEXT,
+     "draftDescription" TEXT, "draftAmountKobo" INTEGER, "draftMethod" TEXT,
+     "reviewedAt" TEXT, "createdAt" TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS seller_receipt_photos_owner_idx ON seller_receipt_photos ("ownerId", "createdAt")`,
   `CREATE TABLE IF NOT EXISTS seller_proof_packs (
      id TEXT PRIMARY KEY,
@@ -244,6 +246,15 @@ const MIGRATIONS = [
   // Backfill final-decision time for rows decided before this column
   // existed (request_documents also lands in 'rejected' but, going
   // forward, leaves decidedAt NULL so its documents are not purged).
+  // Receipt approval queue (2026-12-30): receipt -> draft -> approve.
+  // Legacy photos were saved already-recorded, so default 'approved'.
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved'`,
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS "draftCategory" TEXT`,
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS "draftDescription" TEXT`,
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS "draftAmountKobo" INTEGER`,
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS "draftMethod" TEXT`,
+  `ALTER TABLE seller_receipt_photos ADD COLUMN IF NOT EXISTS "reviewedAt" TEXT`,
+  `CREATE INDEX IF NOT EXISTS seller_receipt_photos_queue_idx ON seller_receipt_photos ("ownerId", status, "createdAt")`,
   `UPDATE seller_verifications SET "decidedAt" = "reviewedAt"
    WHERE "decidedAt" IS NULL AND status IN ('verified', 'rejected')
      AND "reviewedAt" IS NOT NULL`,
@@ -318,7 +329,7 @@ async function createPostgresDb(rawUrl: string): Promise<SqlDb> {
   // Cold-start guard: schema setup runs once per schema version, not on
   // every serverless instance. Bump SCHEMA_VERSION when TABLES/MIGRATIONS
   // change; the first instance after deploy applies them and records it.
-  const SCHEMA_VERSION = 2
+  const SCHEMA_VERSION = 3
   let schemaReady = false
   try {
     const r = await pool.query('SELECT version FROM seller_schema_meta WHERE id = 1')

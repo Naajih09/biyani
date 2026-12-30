@@ -825,7 +825,8 @@ async function route(
       repo.listDayCloses(db, user.id).catch(() => []),
       repo.listReceiptPhotos(db, user.id).catch(() => []),
     ])
-    return { status: 200, body: { summary, sales, expenses, products, closes, photos } }
+    const queue = await repo.listReceiptQueue(db, user.id).catch(() => [])
+    return { status: 200, body: { summary, sales, expenses, products, closes, photos, queue } }
   }
   if (method === 'GET' && path === '/api/products')
     return { status: 200, body: { products: await repo.listProducts(db, user.id) } }
@@ -963,18 +964,68 @@ async function route(
       kind: z.enum(['expense', 'sale', 'unassigned']).default('expense'),
       refId: z.string().max(80).optional().nullable(),
       ocrEngine: z.enum(['manual', 'gemini-vision']).default('manual'),
+      // Approval queue: draft fields queue the receipt for one-tap approval
+      // instead of writing straight into the books.
+      queueForApproval: z.boolean().default(false),
+      draftCategory: z.string().trim().max(40).optional().nullable(),
+      draftDescription: z.string().trim().max(300).optional().nullable(),
+      draftAmountNaira: z.number().positive().max(1_000_000_000).optional().nullable(),
+      draftMethod: z.enum(['cash', 'transfer', 'pos']).default('cash'),
     }).parse(body)
+    if (input.queueForApproval && (!input.draftDescription || !input.draftAmountNaira))
+      throw new HttpError(400, 'Add what the receipt was for and the amount, then queue it for approval')
     const mimeType = input.dataUrl.slice(5, input.dataUrl.indexOf(';'))
     const sizeBytes = Math.floor((input.dataUrl.length - input.dataUrl.indexOf(',') - 1) * 0.75)
     if (sizeBytes > 2_000_000) throw new HttpError(413, 'Photo is too large — retake it closer or use a smaller image')
     const photo = await repo.addReceiptPhoto(db, user.id, {
       kind: input.kind, refId: input.refId ?? null, fileName: input.fileName,
       mimeType, sizeBytes, dataUrl: input.dataUrl, ocrEngine: input.ocrEngine,
+      status: input.queueForApproval ? 'pending' : 'approved',
+      draftCategory: input.draftCategory ?? null,
+      draftDescription: input.draftDescription ?? null,
+      draftAmountKobo: input.draftAmountNaira ? nairaToKobo(input.draftAmountNaira) : null,
+      draftMethod: input.draftMethod,
     })
     return { status: 201, body: { photo } }
   }
   if (method === 'GET' && path === '/api/receipts')
     return { status: 200, body: { photos: await repo.listReceiptPhotos(db, user.id) } }
+  if (method === 'GET' && path === '/api/receipts/queue')
+    return { status: 200, body: { queue: await repo.listReceiptQueue(db, user.id) } }
+  const approveMatch = path.match(/^\/api\/receipts\/([^/]+)\/approve$/)
+  if (method === 'POST' && approveMatch) {
+    const input = z.object({
+      category: z.string().trim().max(40).optional(),
+      description: z.string().trim().min(1).max(300).optional(),
+      amountNaira: z.number().positive().max(1_000_000_000).optional(),
+      method: z.enum(['cash', 'transfer', 'pos']).optional(),
+    }).parse(body ?? {})
+    try {
+      const result = await repo.approveReceipt(db, user.id, approveMatch[1], {
+        category: input.category, description: input.description,
+        amountKobo: input.amountNaira ? nairaToKobo(input.amountNaira) : undefined,
+        method: input.method,
+      })
+      if (!result) throw new HttpError(404, 'Receipt not found')
+      const { dataUrl: _omit, ...photo } = result.photo!
+      return { status: 200, body: { photo, alreadyApproved: result.alreadyApproved } }
+    } catch (e) {
+      if (e instanceof HttpError) throw e
+      throw new HttpError(400, (e as Error).message)
+    }
+  }
+  const rejectMatch = path.match(/^\/api\/receipts\/([^/]+)\/reject$/)
+  if (method === 'POST' && rejectMatch) {
+    try {
+      const photo = await repo.rejectReceipt(db, user.id, rejectMatch[1])
+      if (!photo) throw new HttpError(404, 'Receipt not found')
+      const { dataUrl: _omit, ...meta } = photo
+      return { status: 200, body: { photo: meta } }
+    } catch (e) {
+      if (e instanceof HttpError) throw e
+      throw new HttpError(400, (e as Error).message)
+    }
+  }
   const receiptMatch = path.match(/^\/api\/receipts\/([^/]+)$/)
   if (method === 'GET' && receiptMatch) {
     const photo = await repo.getReceiptPhoto(db, user.id, receiptMatch[1])

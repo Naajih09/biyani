@@ -72,9 +72,16 @@ export interface PeriodSummary {
   salesKobo: number; costKobo: number; grossProfitKobo: number; expensesKobo: number
   netProfitKobo: number; marginPercent: number | null; collectedKobo: number; saleCount: number
 }
+export interface ReorderSuggestion {
+  productId: string; name: string; unit: string; stockQty: number
+  lowStockThreshold: number; soldLast14Days: number; dailyRate: number
+  daysCover: number | null; suggestedQty: number; estimatedCostKobo: number
+  urgency: 'out' | 'low' | 'soon'; reason: string; message: string
+}
 export interface BooksSummary {
   today: PeriodSummary; week: PeriodSummary; month: PeriodSummary
   lowStock: Product[]; stockValueKobo: number; productCount: number
+  reorder?: ReorderSuggestion[]; pendingReceipts?: number
 }
 export interface DayClose {
   id: string; closeDate: string; cashKobo: number; transferKobo: number; posKobo: number
@@ -84,6 +91,9 @@ export interface DayClose {
 export interface ReceiptPhotoMeta {
   id: string; kind: string; refId: string | null; fileName: string; mimeType: string
   sizeBytes: number; ocrEngine: string; createdAt: string
+  status?: string; draftCategory?: string | null; draftDescription?: string | null
+  draftAmountKobo?: number | null; draftMethod?: string | null; reviewedAt?: string | null
+  duplicateWarning?: boolean
 }
 export interface AskAnswer {
   intent: string; period: string; language: string; answer: string
@@ -336,7 +346,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
-  books: () => request<{ summary: BooksSummary; sales: Sale[]; expenses: Expense[]; products: Product[]; closes: DayClose[]; photos: ReceiptPhotoMeta[] }>('/api/books'),
+  books: () => request<{ summary: BooksSummary; sales: Sale[]; expenses: Expense[]; products: Product[]; closes: DayClose[]; photos: ReceiptPhotoMeta[]; queue: ReceiptPhotoMeta[] }>('/api/books'),
   createProduct: (input: Record<string, unknown>) =>
     request<{ product: Product }>('/api/products', { method: 'POST', body: JSON.stringify(input) }),
   adjustStock: (id: string, delta: number) =>
@@ -362,6 +372,10 @@ export const api = {
     request<{ photo: ReceiptPhotoMeta & { dataUrl: string } }>(`/api/receipts/${id}`),
   deleteReceiptPhoto: (id: string) =>
     request<{ ok: boolean }>(`/api/receipts/${id}`, { method: 'DELETE' }),
+  approveReceipt: (id: string) =>
+    request<{ photo: ReceiptPhotoMeta; alreadyApproved: boolean }>(`/api/receipts/${id}/approve`, { method: 'POST', body: '{}' }),
+  rejectReceipt: (id: string) =>
+    request<{ photo: ReceiptPhotoMeta }>(`/api/receipts/${id}/reject`, { method: 'POST', body: '{}' }),
   proof: () => request<{ snapshot: ProofSnapshot; credit: CreditReadiness; margins: ProductMargin[];
     verification?: Verification;
     packs: ProofPackMeta[]; dailySummary: { message: string; whatsappShare: string } }>('/api/proof'),

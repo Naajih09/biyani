@@ -416,6 +416,8 @@ export async function dashboard(db: SqlDb, ownerId: string) {
 
 // ---- Phase 1 books: products, sales ledger, expenses ----
 import { weekRange, isLowStock, stockValueKobo } from '../shared/ledger.js'
+import { reorderSuggestions, type ReorderSuggestion } from '../shared/reorder.js'
+export type { ReorderSuggestion }
 
 export interface ProductRow {
   id: string; ownerId: string; name: string; unit: string
@@ -596,17 +598,37 @@ async function periodSummarySql(db: SqlDb, ownerId: string, from: string, to: st
   }
 }
 
+export async function reorderReminders(db: SqlDb, ownerId: string): Promise<ReorderSuggestion[]> {
+  const since = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10)
+  const [products, sold] = await Promise.all([
+    listProducts(db, ownerId),
+    db.query<{ productId: string; qty: number }>(
+      `SELECT i."productId" AS "productId", COALESCE(SUM(i.quantity),0) AS qty
+       FROM seller_sale_items i JOIN seller_sales s ON s.id = i."saleId"
+       WHERE s."ownerId" = ? AND i."productId" IS NOT NULL AND substr(s."soldAt",1,10) >= ?
+       GROUP BY i."productId"`, [ownerId, since]).catch(() => []),
+  ])
+  const byId: Record<string, number> = {}
+  for (const r of sold) byId[r.productId] = Number(r.qty)
+  return reorderSuggestions(products, byId)
+}
+
 export async function booksSummary(db: SqlDb, ownerId: string) {
   const t = today(); const week = weekRange(t); const month = t.slice(0, 7)
-  const [todaySum, weekSum, monthSum, products] = await Promise.all([
+  const [todaySum, weekSum, monthSum, products, reorder, pending] = await Promise.all([
     periodSummarySql(db, ownerId, t, t),
     periodSummarySql(db, ownerId, week.from, week.to),
     periodSummarySql(db, ownerId, `${month}-01`, `${month}-31`),
     listProducts(db, ownerId),
+    reorderReminders(db, ownerId).catch(() => [] as ReorderSuggestion[]),
+    db.query<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM seller_receipt_photos WHERE "ownerId" = ? AND status = 'pending'`,
+      [ownerId]).catch(() => [{ n: 0 }]),
   ])
   return {
     today: todaySum, week: weekSum, month: monthSum,
     lowStock: products.filter((p) => isLowStock(p.stockQty, p.lowStockThreshold)),
+    reorder, pendingReceipts: Number(pending[0]?.n ?? 0),
     stockValueKobo: stockValueKobo(products),
     productCount: products.length,
   }
@@ -716,36 +738,119 @@ export interface ReceiptPhotoRow {
   id: string; ownerId: string; kind: string; refId: string | null
   fileName: string; mimeType: string; sizeBytes: number; dataUrl: string
   ocrEngine: string; createdAt: string
+  status: string; draftCategory: string | null; draftDescription: string | null
+  draftAmountKobo: number | null; draftMethod: string | null; reviewedAt: string | null
 }
+const numPhoto = <T extends { sizeBytes: number; draftAmountKobo?: number | null }>(r: T): T => ({
+  ...r, sizeBytes: Number(r.sizeBytes),
+  draftAmountKobo: r.draftAmountKobo === null || r.draftAmountKobo === undefined ? null : Number(r.draftAmountKobo),
+})
 export async function addReceiptPhoto(db: SqlDb, ownerId: string, input: {
   kind: string; refId: string | null; fileName: string; mimeType: string
   sizeBytes: number; dataUrl: string; ocrEngine: string
+  status?: string; draftCategory?: string | null; draftDescription?: string | null
+  draftAmountKobo?: number | null; draftMethod?: string | null
 }): Promise<Omit<ReceiptPhotoRow, 'dataUrl'>> {
-  const row: ReceiptPhotoRow = { id: randomUUID(), ownerId, ...input, createdAt: now() }
+  const row: ReceiptPhotoRow = {
+    id: randomUUID(), ownerId, kind: input.kind, refId: input.refId,
+    fileName: input.fileName, mimeType: input.mimeType, sizeBytes: input.sizeBytes,
+    dataUrl: input.dataUrl, ocrEngine: input.ocrEngine, createdAt: now(),
+    status: input.status ?? 'approved', draftCategory: input.draftCategory ?? null,
+    draftDescription: input.draftDescription ?? null,
+    draftAmountKobo: input.draftAmountKobo ?? null, draftMethod: input.draftMethod ?? null,
+    reviewedAt: null,
+  }
   await db.query(
-    `INSERT INTO seller_receipt_photos (id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","dataUrl","ocrEngine","createdAt")
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO seller_receipt_photos (id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","dataUrl","ocrEngine",status,"draftCategory","draftDescription","draftAmountKobo","draftMethod","reviewedAt","createdAt")
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [row.id, ownerId, row.kind, row.refId, row.fileName, row.mimeType, row.sizeBytes,
-     row.dataUrl, row.ocrEngine, row.createdAt])
+     row.dataUrl, row.ocrEngine, row.status, row.draftCategory, row.draftDescription,
+     row.draftAmountKobo, row.draftMethod, row.reviewedAt, row.createdAt])
   const { dataUrl: _omit, ...meta } = row
   return meta
 }
+const PHOTO_META = `id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","ocrEngine",status,"draftCategory","draftDescription","draftAmountKobo","draftMethod","reviewedAt","createdAt"`
 export async function listReceiptPhotos(db: SqlDb, ownerId: string, limit = 30) {
   const rows = await db.query<Omit<ReceiptPhotoRow, 'dataUrl'>>(
-    `SELECT id,"ownerId",kind,"refId","fileName","mimeType","sizeBytes","ocrEngine","createdAt"
-     FROM seller_receipt_photos WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT ?`,
+    `SELECT ${PHOTO_META} FROM seller_receipt_photos WHERE "ownerId" = ? ORDER BY "createdAt" DESC LIMIT ?`,
     [ownerId, limit])
-  return rows.map((r) => ({ ...r, sizeBytes: Number(r.sizeBytes) }))
+  return rows.map(numPhoto)
+}
+/** Pending approval queue + duplicate warning (same amount+description
+ *  already in expenses or pending, last 7 days — Axum-style check). */
+export async function listReceiptQueue(db: SqlDb, ownerId: string) {
+  const rows = await db.query<Omit<ReceiptPhotoRow, 'dataUrl'>>(
+    `SELECT ${PHOTO_META} FROM seller_receipt_photos
+     WHERE "ownerId" = ? AND status = 'pending' ORDER BY "createdAt" ASC LIMIT 50`, [ownerId])
+  const queue = []
+  for (const r of rows.map(numPhoto)) {
+    let duplicateWarning = false
+    if (r.draftAmountKobo && r.draftDescription) {
+      const dup = await db.query<{ n: number }>(
+        `SELECT (SELECT COUNT(*) FROM seller_expenses WHERE "ownerId" = ? AND "amountKobo" = ?
+                   AND LOWER(description) = LOWER(?))
+              + (SELECT COUNT(*) FROM seller_receipt_photos WHERE "ownerId" = ? AND id <> ?
+                   AND status IN ('pending','approved') AND "draftAmountKobo" = ?
+                   AND LOWER(COALESCE("draftDescription",'')) = LOWER(?)) AS n`,
+        [ownerId, r.draftAmountKobo, r.draftDescription, ownerId, r.id,
+         r.draftAmountKobo, r.draftDescription]).catch(() => [{ n: 0 }])
+      duplicateWarning = Number(dup[0]?.n ?? 0) > 0
+    }
+    queue.push({ ...r, duplicateWarning })
+  }
+  return queue
 }
 export async function getReceiptPhoto(db: SqlDb, ownerId: string, id: string) {
   const rows = await db.query<ReceiptPhotoRow>(
     'SELECT * FROM seller_receipt_photos WHERE id = ? AND "ownerId" = ?', [id, ownerId])
-  return rows[0] ? { ...rows[0], sizeBytes: Number(rows[0].sizeBytes) } : null
+  return rows[0] ? numPhoto(rows[0]) : null
 }
 export async function deleteReceiptPhoto(db: SqlDb, ownerId: string, id: string): Promise<boolean> {
   if (!(await getReceiptPhoto(db, ownerId, id))) return false
   await db.query('DELETE FROM seller_receipt_photos WHERE id = ? AND "ownerId" = ?', [id, ownerId])
   return true
+}
+/** Approve a queued receipt: creates the expense/sale once (idempotent —
+ *  approving again returns the same record, never duplicates books). */
+export async function approveReceipt(db: SqlDb, ownerId: string, id: string, edit?: {
+  category?: string; description?: string; amountKobo?: number; method?: string
+}) {
+  const photo = await getReceiptPhoto(db, ownerId, id)
+  if (!photo) return null
+  if (photo.status === 'approved') return { photo, alreadyApproved: true }
+  if (photo.status === 'rejected') throw new Error('This receipt was rejected — upload it again to record it')
+  const description = (edit?.description ?? photo.draftDescription ?? '').trim()
+  const amountKobo = edit?.amountKobo ?? photo.draftAmountKobo ?? 0
+  if (!description || amountKobo <= 0) throw new Error('Add a description and amount before approving')
+  let refId: string
+  if (photo.kind === 'sale') {
+    const { sale } = await recordSale(db, ownerId, {
+      items: [{ description, quantity: 1, unitPriceKobo: amountKobo }],
+      paidKobo: amountKobo, method: edit?.method ?? photo.draftMethod ?? 'cash',
+      source: 'receipt', note: 'From receipt approval queue',
+    })
+    refId = sale.id
+  } else {
+    const expense = await addExpense(db, ownerId, {
+      category: edit?.category ?? photo.draftCategory ?? 'other', description,
+      amountKobo, method: edit?.method ?? photo.draftMethod ?? 'cash',
+    })
+    refId = expense.id
+  }
+  await db.query(
+    `UPDATE seller_receipt_photos SET status='approved',"refId"=?,"draftDescription"=?,
+     "draftAmountKobo"=?,"reviewedAt"=? WHERE id=? AND "ownerId"=?`,
+    [refId, description, amountKobo, now(), id, ownerId])
+  return { photo: await getReceiptPhoto(db, ownerId, id), alreadyApproved: false }
+}
+export async function rejectReceipt(db: SqlDb, ownerId: string, id: string) {
+  const photo = await getReceiptPhoto(db, ownerId, id)
+  if (!photo) return null
+  if (photo.status === 'approved') throw new Error('Already approved and in your books')
+  await db.query(
+    `UPDATE seller_receipt_photos SET status='rejected',"reviewedAt"=? WHERE id=? AND "ownerId"=?`,
+    [now(), id, ownerId])
+  return getReceiptPhoto(db, ownerId, id)
 }
 
 // ---- Phase 3: proof packs, credit-readiness, pricing advisor ----
