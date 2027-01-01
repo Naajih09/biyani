@@ -7,6 +7,9 @@ export interface Profile {
   bankName: string | null
   accountNumber: string | null
   accountName: string | null
+  bankName2?: string | null
+  accountNumber2?: string | null
+  accountName2?: string | null
   paymentLink: string | null
   language: Lang
 }
@@ -182,6 +185,10 @@ export interface PublicInvoice {
     bankName: string | null
     accountNumber: string | null
     accountName: string | null
+    bankName2?: string | null
+    accountNumber2?: string | null
+    accountName2?: string | null
+    accounts?: { bankName: string; accountNumber: string; accountName: string }[]
     paymentLink: string | null
   } | null
   stamped?: string

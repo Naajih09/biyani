@@ -21,6 +21,9 @@ export interface ProfileRow {
   bankName: string | null
   accountNumber: string | null
   accountName: string | null
+  bankName2?: string | null
+  accountNumber2?: string | null
+  accountName2?: string | null
   paymentLink: string | null
   language: string
 }
@@ -152,23 +155,30 @@ export async function upsertProfile(
   if (existing) {
     await db.query(
       `UPDATE seller_profiles SET "businessName" = ?, whatsapp = ?, "bankName" = ?,
-       "accountNumber" = ?, "accountName" = ?, "paymentLink" = ?, language = ?, "updatedAt" = ?
+       "accountNumber" = ?, "accountName" = ?, "bankName2" = ?,
+       "accountNumber2" = ?, "accountName2" = ?, "paymentLink" = ?, language = ?, "updatedAt" = ?
        WHERE id = ?`,
       [
         input.businessName, input.whatsapp, input.bankName, input.accountNumber,
-        input.accountName, input.paymentLink, input.language, now(), existing.id,
+        input.accountName, input.bankName2 ?? null, input.accountNumber2 ?? null,
+        input.accountName2 ?? null, input.paymentLink, input.language, now(), existing.id,
       ],
     )
-    return { ...existing, ...input }
+    return { ...existing, ...input, bankName2: input.bankName2 ?? null,
+      accountNumber2: input.accountNumber2 ?? null, accountName2: input.accountName2 ?? null }
   }
-  const row: ProfileRow = { id: randomUUID(), ownerId, ...input }
+  const row: ProfileRow = { id: randomUUID(), ownerId, ...input,
+    bankName2: input.bankName2 ?? null, accountNumber2: input.accountNumber2 ?? null,
+    accountName2: input.accountName2 ?? null }
   await db.query(
     `INSERT INTO seller_profiles (id, "ownerId", "businessName", whatsapp, "bankName",
-     "accountNumber", "accountName", "paymentLink", language, "createdAt", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     "accountNumber", "accountName", "bankName2", "accountNumber2", "accountName2",
+     "paymentLink", language, "createdAt", "updatedAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       row.id, ownerId, row.businessName, row.whatsapp, row.bankName, row.accountNumber,
-      row.accountName, row.paymentLink, row.language, now(), now(),
+      row.accountName, row.bankName2, row.accountNumber2, row.accountName2,
+      row.paymentLink, row.language, now(), now(),
     ],
   )
   return row

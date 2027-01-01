@@ -25,6 +25,7 @@ const TABLES = [
      "ownerId" TEXT NOT NULL UNIQUE REFERENCES seller_users(id) ON DELETE CASCADE,
      "businessName" TEXT NOT NULL, "whatsapp" TEXT NOT NULL,
      "bankName" TEXT, "accountNumber" TEXT, "accountName" TEXT,
+     "bankName2" TEXT, "accountNumber2" TEXT, "accountName2" TEXT,
      "paymentLink" TEXT, language TEXT NOT NULL DEFAULT 'en',
      "createdAt" TEXT NOT NULL, "updatedAt" TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS seller_customers (
@@ -221,6 +222,11 @@ const TABLES = [
  *  name from the linked ledger sale (stored correctly at creation), else
  *  the current customer name. */
 const MIGRATIONS = [
+  // Optional second bank account (2027-01-01): sellers can give customers
+  // two transfer destinations. Nullable, so existing profiles are unchanged.
+  `ALTER TABLE seller_profiles ADD COLUMN IF NOT EXISTS "bankName2" TEXT`,
+  `ALTER TABLE seller_profiles ADD COLUMN IF NOT EXISTS "accountNumber2" TEXT`,
+  `ALTER TABLE seller_profiles ADD COLUMN IF NOT EXISTS "accountName2" TEXT`,
   `ALTER TABLE seller_users ADD COLUMN IF NOT EXISTS "lastSeenAt" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "customerName" TEXT`,
   `ALTER TABLE seller_invoices ADD COLUMN IF NOT EXISTS "discountKobo" INTEGER NOT NULL DEFAULT 0`,
@@ -329,7 +335,7 @@ async function createPostgresDb(rawUrl: string): Promise<SqlDb> {
   // Cold-start guard: schema setup runs once per schema version, not on
   // every serverless instance. Bump SCHEMA_VERSION when TABLES/MIGRATIONS
   // change; the first instance after deploy applies them and records it.
-  const SCHEMA_VERSION = 3
+  const SCHEMA_VERSION = 4
   let schemaReady = false
   try {
     const r = await pool.query('SELECT version FROM seller_schema_meta WHERE id = 1')

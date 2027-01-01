@@ -27,6 +27,7 @@ export interface MessageContext {
   balanceKobo: number
   dueDate: string | null
   link: string
+  paymentAccounts?: { bankName: string; accountNumber: string; accountName: string }[]
 }
 
 function due(ctx: MessageContext, lang: Lang): string {
@@ -48,17 +49,26 @@ function discountNote(ctx: MessageContext, lang: Lang): string {
   return ` (discount of ${d} already deducted)`
 }
 
+function paymentAccountsNote(ctx: MessageContext): string {
+  const accounts = (ctx.paymentAccounts ?? []).filter((a) => a.accountNumber)
+  if (!accounts.length) return ''
+  const lines = accounts.map((a, i) =>
+    `${i + 1}. ${a.bankName} — ${a.accountNumber} (${a.accountName})`)
+  return `\nBank transfer (pay to ${accounts.length > 1 ? 'either account' : 'this account'}):\n${lines.join('\n')}`
+}
+
 export function invoiceMessage(ctx: MessageContext, lang: Lang): string {
+  const pay = paymentAccountsNote(ctx)
   const total = formatNaira(ctx.totalKobo) + discountNote(ctx, lang)
   if (lang === 'yo')
-    return `E ku ojo ${ctx.customerName}, eyi ni iwe owo yin lati ${ctx.businessName}: ${ctx.invoiceNumber}, apapo ${total}.${due(ctx, lang)} E wo ki e san nibi: ${ctx.link} E seun!`
+    return `E ku ojo ${ctx.customerName}, eyi ni iwe owo yin lati ${ctx.businessName}: ${ctx.invoiceNumber}, apapo ${total}.${due(ctx, lang)} E wo ki e san nibi: ${ctx.link} E seun!${pay}`
   if (lang === 'ig')
-    return `Ndewo ${ctx.customerName}, nke a bu akwukwo ugwo gi site na ${ctx.businessName}: ${ctx.invoiceNumber}, ngukota ${total}.${due(ctx, lang)} Lee ma kwuo ebe a: ${ctx.link} Daalu!`
+    return `Ndewo ${ctx.customerName}, nke a bu akwukwo ugwo gi site na ${ctx.businessName}: ${ctx.invoiceNumber}, ngukota ${total}.${due(ctx, lang)} Lee ma kwuo ebe a: ${ctx.link} Daalu!${pay}`
   if (lang === 'ha')
-    return `Sannu ${ctx.customerName}, ga rasitin sayayyarka daga ${ctx.businessName}: ${ctx.invoiceNumber}, jimilla ${total}.${due(ctx, lang)} Duba ka biya a nan: ${ctx.link} Na gode!`
+    return `Sannu ${ctx.customerName}, ga rasitin sayayyarka daga ${ctx.businessName}: ${ctx.invoiceNumber}, jimilla ${total}.${due(ctx, lang)} Duba ka biya a nan: ${ctx.link} Na gode!${pay}`
   if (lang === 'pcm')
-    return `Hello ${ctx.customerName}, na your bill from ${ctx.businessName} be this: ${ctx.invoiceNumber}, total na ${total}.${due(ctx, lang)} See am and pay here: ${ctx.link} Thank you!`
-  return `Hello ${ctx.customerName}, here is your invoice from ${ctx.businessName}: ${ctx.invoiceNumber}, total ${total}.${due(ctx, lang)} View and pay here: ${ctx.link} Thank you!`
+    return `Hello ${ctx.customerName}, na your bill from ${ctx.businessName} be this: ${ctx.invoiceNumber}, total na ${total}.${due(ctx, lang)} See am and pay here: ${ctx.link} Thank you!${pay}`
+  return `Hello ${ctx.customerName}, here is your invoice from ${ctx.businessName}: ${ctx.invoiceNumber}, total ${total}.${due(ctx, lang)} View and pay here: ${ctx.link} Thank you!${pay}`
 }
 
 export function reminderMessage(ctx: MessageContext, lang: Lang): string {

@@ -93,6 +93,7 @@ export default function App() {
 function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt' }) {
   const [data, setData] = useState<PublicInvoice | null>(null)
   const [error, setError] = useState('')
+  const [copiedAccount, setCopiedAccount] = useState('')
   useEffect(() => {
     const load = kind === 'invoice' ? api.publicInvoice(token) : api.publicReceipt(token)
     load.then(setData).catch((e: Error) => setError(e.message))
@@ -167,18 +168,55 @@ function PublicPage({ token, kind }: { token: string; kind: 'invoice' | 'receipt
       {data.note && <p className="mt-3 text-sm text-slate-600">{data.note}</p>}
       </section>
 
-      {data.payTo && (data.payTo.paymentLink || data.payTo.accountNumber) && (
+      {data.payTo && (data.payTo.paymentLink || data.payTo.accountNumber || data.payTo.accountNumber2) && (
         <section className={`${cardCls} mt-4`}>
           <h2 className="font-bold">Pay {data.businessName} directly</h2>
-          {data.payTo.accountNumber && (
-            <p className="mt-2 text-sm leading-relaxed">
-              {data.payTo.bankName}
-              <br />
-              <strong className="text-lg tracking-wide">{data.payTo.accountNumber}</strong>
-              <br />
-              {data.payTo.accountName}
-            </p>
-          )}
+          {(() => {
+            const accounts = data.payTo.accounts?.length
+              ? data.payTo.accounts
+              : [
+                  data.payTo.bankName && data.payTo.accountNumber && data.payTo.accountName
+                    ? { bankName: data.payTo.bankName, accountNumber: data.payTo.accountNumber, accountName: data.payTo.accountName }
+                    : null,
+                  data.payTo.bankName2 && data.payTo.accountNumber2 && data.payTo.accountName2
+                    ? { bankName: data.payTo.bankName2, accountNumber: data.payTo.accountNumber2, accountName: data.payTo.accountName2 }
+                    : null,
+                ].filter((a): a is { bankName: string; accountNumber: string; accountName: string } => !!a)
+            return accounts.length > 0 && (
+              <div className="mt-2 space-y-3">
+                {accounts.length > 1 && (
+                  <p className="text-sm text-slate-600">Bank transfer — pay to either account:</p>
+                )}
+                {accounts.map((account, i) => (
+                  <div key={`${account.accountNumber}-${i}`} className="rounded-2xl bg-slate-50 p-3">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                      {accounts.length > 1 ? `Account ${i + 1}` : 'Bank account'}
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed">
+                      {account.bankName}
+                      <br />
+                      <strong className="text-lg tracking-wide">{account.accountNumber}</strong>
+                      <br />
+                      {account.accountName}
+                    </p>
+                    <button
+                      type="button"
+                      className="mt-2 inline-flex min-h-11 items-center rounded-full bg-emerald-700 px-4 text-sm font-bold text-white"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(account.accountNumber)
+                          .then(() => setCopiedAccount(account.accountNumber))
+                          .catch(() => setCopiedAccount(''))
+                      }}
+                    >
+                      {copiedAccount === account.accountNumber
+                        ? 'Copied ✓'
+                        : `Copy account ${accounts.length > 1 ? i + 1 : ''} number`.trim()}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
           {data.payTo.paymentLink && (
             <a className={`${primaryBtn} mt-3 w-full`} href={data.payTo.paymentLink} target="_blank" rel="noreferrer">
               Pay {formatNaira(data.balanceKobo)} online
@@ -1220,6 +1258,9 @@ function ProfileForm({
     bankName: initial?.bankName ?? '',
     accountNumber: initial?.accountNumber ?? '',
     accountName: initial?.accountName ?? '',
+    bankName2: initial?.bankName2 ?? '',
+    accountNumber2: initial?.accountNumber2 ?? '',
+    accountName2: initial?.accountName2 ?? '',
     paymentLink: initial?.paymentLink ?? '',
     language: (initial?.language ?? 'en') as Lang,
   })
@@ -1237,6 +1278,9 @@ function ProfileForm({
         bankName: form.bankName || null,
         accountNumber: form.accountNumber || null,
         accountName: form.accountName || null,
+        bankName2: form.bankName2 || null,
+        accountNumber2: form.accountNumber2 || null,
+        accountName2: form.accountName2 || null,
         paymentLink: form.paymentLink || null,
       })
       setNotice('Business details saved.')
@@ -1278,9 +1322,16 @@ function ProfileForm({
         {field('businessName', 'Business name', { required: 'true', placeholder: 'e.g. Aisha Fabrics, Kaduna' })}
         {field('whatsapp', 'Your WhatsApp number', { required: 'true', inputMode: 'tel', placeholder: '0803 123 4567' })}
         <h3 className="mt-5 font-bold">Where customers pay you</h3>
-        {field('bankName', 'Bank name', { placeholder: 'e.g. GTBank / OPay / Moniepoint' })}
-        {field('accountNumber', 'Account number (10 digits)', { inputMode: 'numeric', placeholder: '0123456789' })}
-        {field('accountName', 'Account name', { placeholder: 'Name on the account' })}
+        <p className="mt-1 text-sm text-slate-500">
+          Add one bank account, or two — customers can pay to either one.
+        </p>
+        {field('bankName', 'First bank name', { placeholder: 'e.g. GTBank / OPay / Moniepoint' })}
+        {field('accountNumber', 'First account number (10 digits)', { inputMode: 'numeric', placeholder: '0123456789' })}
+        {field('accountName', 'First account name', { placeholder: 'Name on the first account' })}
+        <h4 className="mt-5 font-bold">Second bank account (optional)</h4>
+        {field('bankName2', 'Second bank name (optional)', { placeholder: 'e.g. Access / PalmPay / Moniepoint' })}
+        {field('accountNumber2', 'Second account number (10 digits, optional)', { inputMode: 'numeric', placeholder: '0123456789' })}
+        {field('accountName2', 'Second account name (optional)', { placeholder: 'Name on the second account' })}
         {field('paymentLink', 'Or your own Paystack/Flutterwave payment link', {
           inputMode: 'url', placeholder: 'https://paystack.com/pay/…',
         })}

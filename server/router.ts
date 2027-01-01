@@ -37,6 +37,9 @@ const profileSchema = z.object({
   bankName: z.string().trim().max(80).optional().nullable(),
   accountNumber: z.string().trim().max(20).optional().nullable(),
   accountName: z.string().trim().max(120).optional().nullable(),
+  bankName2: z.string().trim().max(80).optional().nullable(),
+  accountNumber2: z.string().trim().max(20).optional().nullable(),
+  accountName2: z.string().trim().max(120).optional().nullable(),
   paymentLink: z.string().trim().url().max(500).optional().nullable(),
   language: langSchema.default('en'),
 })
@@ -189,6 +192,14 @@ function sellerView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null, or
     depositKobo: Math.min(inv.math.balanceKobo, Math.ceil((inv.math.totalKobo * 0.2) / 10000) * 10000),
     dueDate: inv.dueDate,
     link: `${origin}/i/${inv.publicToken}`,
+    paymentAccounts: [
+      profile?.bankName && profile.accountNumber && profile.accountName
+        ? { bankName: profile.bankName, accountNumber: profile.accountNumber, accountName: profile.accountName }
+        : null,
+      profile?.bankName2 && profile.accountNumber2 && profile.accountName2
+        ? { bankName: profile.bankName2, accountNumber: profile.accountNumber2, accountName: profile.accountName2 }
+        : null,
+    ].filter((a): a is { bankName: string; accountNumber: string; accountName: string } => !!a),
   }
   // KYB gate (server-side): unverified/frozen sellers keep private invoice
   // records, but the API does not hand out shareable public links or
@@ -254,6 +265,17 @@ function publicView(inv: repo.InvoiceDetail, profile: repo.ProfileRow | null) {
             bankName: profile?.bankName ?? null,
             accountNumber: profile?.accountNumber ?? null,
             accountName: profile?.accountName ?? null,
+            bankName2: profile?.bankName2 ?? null,
+            accountNumber2: profile?.accountNumber2 ?? null,
+            accountName2: profile?.accountName2 ?? null,
+            accounts: [
+              profile?.bankName && profile.accountNumber && profile.accountName
+                ? { bankName: profile.bankName, accountNumber: profile.accountNumber, accountName: profile.accountName }
+                : null,
+              profile?.bankName2 && profile.accountNumber2 && profile.accountName2
+                ? { bankName: profile.bankName2, accountNumber: profile.accountNumber2, accountName: profile.accountName2 }
+                : null,
+            ].filter((a): a is { bankName: string; accountNumber: string; accountName: string } => !!a),
             paymentLink: profile?.paymentLink ?? null,
           }
         : null,
@@ -662,6 +684,13 @@ async function route(
     if (!whatsapp) throw new HttpError(400, 'Enter a valid Nigerian WhatsApp number')
     if (input.accountNumber && !/^\d{10}$/.test(input.accountNumber.replace(/\s/g, '')))
       throw new HttpError(400, 'Bank account number should be 10 digits')
+    if (input.accountNumber2 && !/^\d{10}$/.test(input.accountNumber2.replace(/\s/g, '')))
+      throw new HttpError(400, 'Second bank account number should be 10 digits')
+    const secondParts = [input.bankName2, input.accountNumber2, input.accountName2]
+      .filter((v) => !!v?.trim()).length
+    if (secondParts > 0 && secondParts < 3)
+      throw new HttpError(400,
+        'Complete the second bank account (bank name, 10-digit account number and account name), or leave all three blank')
     if (!input.paymentLink && !(input.bankName && input.accountNumber && input.accountName))
       throw new HttpError(400, 'Add your bank details or your own payment link so customers can pay you')
     const next = {
@@ -670,6 +699,9 @@ async function route(
       bankName: input.bankName ?? null,
       accountNumber: input.accountNumber?.replace(/\s/g, '') ?? null,
       accountName: input.accountName ?? null,
+      bankName2: input.bankName2?.trim() || null,
+      accountNumber2: input.accountNumber2?.replace(/\s/g, '') || null,
+      accountName2: input.accountName2?.trim() || null,
       paymentLink: input.paymentLink ?? null,
       language: input.language,
     }
@@ -682,6 +714,9 @@ async function route(
       profile.bankName !== next.bankName ||
       profile.accountNumber !== next.accountNumber ||
       profile.accountName !== next.accountName ||
+      (profile.bankName2 ?? null) !== next.bankName2 ||
+      (profile.accountNumber2 ?? null) !== next.accountNumber2 ||
+      (profile.accountName2 ?? null) !== next.accountName2 ||
       profile.paymentLink !== next.paymentLink)) {
       reverificationRequired = await repo.requireReverification(db, user.id,
         'Business name or payment details changed after verification — admin review needed before public sharing resumes.')
