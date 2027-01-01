@@ -333,7 +333,7 @@ export default function LandingPage() {
           <a href="/refunds">Refunds</a>
         </nav>
         <p className="footer-note">Biyani never holds your money. Payments go to your own bank or payment link.</p>
-        <p><a href="https://rankcert.com/product/biyani"><img src="https://rankcert.com/badge/biyani" alt="Biyani on RankCert" /></a></p>
+        <p><a href="https://rankcert.com/product/biyani"><img src="https://rankcert.com/badge/biyani" alt="Biyani on RankCert" /></a> <a href="https://postyourstartup.com/startup/biyani"><img src="/launching-soon.svg" alt="Launching soon on PostYourStartup" width="220" height="54" /></a></p>
       </footer>
 
       <a href="/app" className="sticky-cta">Start free — no card needed</a>
